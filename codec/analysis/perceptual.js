@@ -95,68 +95,39 @@ export function channelCorrelationTwoSegments(
   secondLeft,
   secondRight
 ) {
-  let first0 = 0
-  let first1 = 0
-  let first2 = 0
-  let first3 = 0
-  let second0 = 0
-  let second1 = 0
-  let second2 = 0
-  let second3 = 0
-  let difference0 = 0
-  let difference1 = 0
-  let difference2 = 0
-  let difference3 = 0
+  let firstPower = 0
+  let secondPower = 0
+  let differencePower = 0
   const segmentLength = firstLeft.length
-  for (let index = 0; index < segmentLength * 2; index += 4) {
-    const offset = index < segmentLength ? index : index - segmentLength
-    const left = index < segmentLength ? firstLeft : secondLeft
-    const right = index < segmentLength ? firstRight : secondRight
-    const left0 = left[offset]
-    const left2 = left[offset + 2]
-    const left1 = left[offset + 1]
-    const left3 = left[offset + 3]
-    const right0 = right[offset]
-    const right2 = right[offset + 2]
-    const right1 = right[offset + 1]
-    const right3 = right[offset + 3]
-    const delta0 = Math.fround(left0 - right0)
-    const delta2 = Math.fround(left2 - right2)
-    const delta1 = Math.fround(left1 - right1)
-    const delta3 = Math.fround(left3 - right3)
-    first0 = Math.fround(first0 + Math.fround(left0 * left0))
-    first2 = Math.fround(first2 + Math.fround(left2 * left2))
-    first1 = Math.fround(first1 + Math.fround(left1 * left1))
-    first3 = Math.fround(first3 + Math.fround(left3 * left3))
-    second0 = Math.fround(second0 + Math.fround(right0 * right0))
-    second2 = Math.fround(second2 + Math.fround(right2 * right2))
-    second1 = Math.fround(second1 + Math.fround(right1 * right1))
-    second3 = Math.fround(second3 + Math.fround(right3 * right3))
-    difference0 = Math.fround(difference0 + Math.fround(delta0 * delta0))
-    difference2 = Math.fround(difference2 + Math.fround(delta2 * delta2))
-    difference1 = Math.fround(difference1 + Math.fround(delta1 * delta1))
-    difference3 = Math.fround(difference3 + Math.fround(delta3 * delta3))
-  }
-  const firstPower = Math.fround(
-    Math.fround(Math.fround(first0 + first1) + first2) + first3
-  )
-  const secondPower = Math.fround(
-    Math.fround(Math.fround(second1 + second0) + second2) + second3
-  )
-  const differencePower = Math.fround(
-    Math.fround(Math.fround(difference0 + difference1) + difference2) +
-      difference3
-  )
+  for (let index = 0; index < segmentLength; index++) {
+    const left0 = firstLeft[index]
+    const right0 = firstRight[index]
+    const delta0 = left0 - right0
+    firstPower += left0 * left0
+    secondPower += right0 * right0
+    differencePower += delta0 * delta0
 
-  return channelCorrelationDb(firstPower, secondPower, differencePower)
+    const left1 = secondLeft[index]
+    const right1 = secondRight[index]
+    const delta1 = left1 - right1
+    firstPower += left1 * left1
+    secondPower += right1 * right1
+    differencePower += delta1 * delta1
+  }
+
+  return channelCorrelationDb(
+    Math.fround(firstPower),
+    Math.fround(secondPower),
+    Math.fround(differencePower)
+  )
 }
 
 /**
- * Accumulate channel powers and left-minus-right power in four-lane float32 order.
+ * Accumulate channel powers and left-minus-right power across one sample segment.
  *
  * @param {Float32Array} first First channel samples.
  * @param {Float32Array} second Second channel samples.
- * @param {i32} sampleCount Multiple-of-four sample count.
+ * @param {i32} sampleCount Active sample count.
  * @param {Float32Array} destination Three-element power triplet (`[first, second, diff]`).
  * @returns {Float32Array} The populated destination triplet.
  */
@@ -166,54 +137,20 @@ export function channelAndDifferencePower(
   sampleCount,
   destination
 ) {
-  let first0 = 0
-  let first1 = 0
-  let first2 = 0
-  let first3 = 0
-  let second0 = 0
-  let second1 = 0
-  let second2 = 0
-  let second3 = 0
-  let difference0 = 0
-  let difference1 = 0
-  let difference2 = 0
-  let difference3 = 0
-  for (let index = 0; index < sampleCount; index += 4) {
-    const a0 = first[index]
-    const a2 = first[index + 2]
-    const a1 = first[index + 1]
-    const a3 = first[index + 3]
-    const b0 = second[index]
-    const b2 = second[index + 2]
-    const b1 = second[index + 1]
-    const b3 = second[index + 3]
-    const d0 = Math.fround(a0 - b0)
-    const d2 = Math.fround(a2 - b2)
-    const d1 = Math.fround(a1 - b1)
-    const d3 = Math.fround(a3 - b3)
-    first0 = Math.fround(first0 + Math.fround(a0 * a0))
-    first2 = Math.fround(first2 + Math.fround(a2 * a2))
-    first1 = Math.fround(first1 + Math.fround(a1 * a1))
-    first3 = Math.fround(first3 + Math.fround(a3 * a3))
-    second0 = Math.fround(second0 + Math.fround(b0 * b0))
-    second2 = Math.fround(second2 + Math.fround(b2 * b2))
-    second1 = Math.fround(second1 + Math.fround(b1 * b1))
-    second3 = Math.fround(second3 + Math.fround(b3 * b3))
-    difference0 = Math.fround(difference0 + Math.fround(d0 * d0))
-    difference2 = Math.fround(difference2 + Math.fround(d2 * d2))
-    difference1 = Math.fround(difference1 + Math.fround(d1 * d1))
-    difference3 = Math.fround(difference3 + Math.fround(d3 * d3))
+  let firstPower = 0
+  let secondPower = 0
+  let differencePower = 0
+  for (let index = 0; index < sampleCount; index++) {
+    const left = first[index]
+    const right = second[index]
+    const delta = left - right
+    firstPower += left * left
+    secondPower += right * right
+    differencePower += delta * delta
   }
-  destination[0] = Math.fround(
-    Math.fround(Math.fround(first0 + first1) + first2) + first3
-  )
-  destination[1] = Math.fround(
-    Math.fround(Math.fround(second1 + second0) + second2) + second3
-  )
-  destination[2] = Math.fround(
-    Math.fround(Math.fround(difference0 + difference1) + difference2) +
-      difference3
-  )
+  destination[0] = Math.fround(firstPower)
+  destination[1] = Math.fround(secondPower)
+  destination[2] = Math.fround(differencePower)
   return destination
 }
 

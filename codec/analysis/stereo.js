@@ -34,42 +34,16 @@ import {
  * @param {Float32Array} destination
  */
 function dualSelfDot(first, second, destination) {
-  let first0 = 0
-  let first1 = 0
-  let first2 = 0
-  let first3 = 0
-  let second0 = 0
-  let second1 = 0
-  let second2 = 0
-  let second3 = 0
-  for (let index = 0; index < ANALYSIS_INTENSITY_SAMPLES; index += 4) {
-    first0 = Math.fround(first0 + Math.fround(first[index] * first[index]))
-    first2 = Math.fround(
-      first2 + Math.fround(first[index + 2] * first[index + 2])
-    )
-    first1 = Math.fround(
-      first1 + Math.fround(first[index + 1] * first[index + 1])
-    )
-    first3 = Math.fround(
-      first3 + Math.fround(first[index + 3] * first[index + 3])
-    )
-    second0 = Math.fround(second0 + Math.fround(second[index] * second[index]))
-    second2 = Math.fround(
-      second2 + Math.fround(second[index + 2] * second[index + 2])
-    )
-    second1 = Math.fround(
-      second1 + Math.fround(second[index + 1] * second[index + 1])
-    )
-    second3 = Math.fround(
-      second3 + Math.fround(second[index + 3] * second[index + 3])
-    )
+  let firstPower = 0
+  let secondPower = 0
+  for (let index = 0; index < ANALYSIS_INTENSITY_SAMPLES; index++) {
+    const a = first[index]
+    const b = second[index]
+    firstPower += a * a
+    secondPower += b * b
   }
-  destination[0] = Math.fround(
-    Math.fround(Math.fround(first1 + first0) + first2) + first3
-  )
-  destination[1] = Math.fround(
-    Math.fround(Math.fround(second2 + second1) + second0) + second3
-  )
+  destination[0] = Math.fround(firstPower)
+  destination[1] = Math.fround(secondPower)
 }
 
 /**
@@ -143,28 +117,14 @@ function reconstructIntensityPower(previous, current, next, input, output) {
  * @returns {number}
  */
 function sumPairAndTailPower(leftHead, rightHead, leftTail, rightTail, output) {
+  let tailPower = 0
   for (let sample = 0; sample < ANALYSIS_INTENSITY_SAMPLES; sample++) {
     output[sample] = Math.fround(leftHead[sample] + rightHead[sample])
+    const tail = Math.fround(leftTail[sample] + rightTail[sample])
+    output[ANALYSIS_INTENSITY_SAMPLES + sample] = tail
+    tailPower += tail * tail
   }
-  let lane0 = 0
-  let lane1 = 0
-  let lane2 = 0
-  let lane3 = 0
-  for (let sample = 0; sample < ANALYSIS_INTENSITY_SAMPLES; sample += 4) {
-    const value0 = Math.fround(leftTail[sample] + rightTail[sample])
-    const value1 = Math.fround(leftTail[sample + 1] + rightTail[sample + 1])
-    const value2 = Math.fround(leftTail[sample + 2] + rightTail[sample + 2])
-    const value3 = Math.fround(leftTail[sample + 3] + rightTail[sample + 3])
-    output[ANALYSIS_INTENSITY_SAMPLES + sample] = value0
-    output[ANALYSIS_INTENSITY_SAMPLES + sample + 1] = value1
-    output[ANALYSIS_INTENSITY_SAMPLES + sample + 2] = value2
-    output[ANALYSIS_INTENSITY_SAMPLES + sample + 3] = value3
-    lane0 += value0 * value0
-    lane1 += value1 * value1
-    lane2 += value2 * value2
-    lane3 += value3 * value3
-  }
-  return lane0 + lane1 + lane2 + lane3
+  return tailPower
 }
 
 /**

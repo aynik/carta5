@@ -57,8 +57,7 @@ export class QmfScratch {
    */
   constructor() {
     this.window = new Float32Array(ANALYSIS_TAIL_SAMPLES + FRAME_SAMPLES)
-    this.polyphase = new Float32Array(QMF_BANDS)
-    this.extended = new Float64Array(QMF_BANDS)
+    this.polyphase = new Float64Array(QMF_BANDS)
     this.bands = new Float32Array(QMF_BANDS)
   }
 }

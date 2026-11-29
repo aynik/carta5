@@ -2203,34 +2203,6 @@ export const QMF_ANALYSIS_ODD_PI_OVER_64_COSINES = new Float32Array([
 
 /* eslint-enable no-loss-of-precision */
 
-/** Delay-row offsets read by each sample of configurable QMF synthesis. */
-export const QMF_SYNTHESIS_DELAY_ROW_OFFSETS = (() => {
-  const offsets = new Uint8Array(QMF_BANDS * QMF_SYNTHESIS_TERMS)
-  for (let sample = 0; sample < QMF_BANDS; sample++) {
-    const sampleOffset = sample * QMF_SYNTHESIS_TERMS
-    for (let tap = 0; tap < QMF_SYNTHESIS_TAPS; tap++) {
-      offsets[sampleOffset + tap * 2] = tap * 2
-      offsets[sampleOffset + tap * 2 + 1] = tap * 2 + 1
-    }
-  }
-  return offsets
-})()
-
-/** Delay components read by each sample of configurable QMF synthesis. */
-export const QMF_SYNTHESIS_DELAY_COMPONENTS = (() => {
-  const components = new Uint8Array(QMF_BANDS * QMF_SYNTHESIS_TERMS)
-  for (let sample = 0; sample < QMF_BANDS; sample++) {
-    const phase =
-      sample < QMF_SYNTHESIS_PHASE_SIZE ? sample : QMF_BANDS - 1 - sample
-    const sampleOffset = sample * QMF_SYNTHESIS_TERMS
-    for (let tap = 0; tap < QMF_SYNTHESIS_TAPS; tap++) {
-      components[sampleOffset + tap * 2] = phase
-      components[sampleOffset + tap * 2 + 1] = QMF_SYNTHESIS_PHASE_SIZE + phase
-    }
-  }
-  return components
-})()
-
 /** Prototype-filter coefficients in output-sample-major QMF synthesis order. */
 export const QMF_SYNTHESIS_FILTER_COEFFICIENTS = (() => {
   const coefficients = new Float64Array(QMF_BANDS * QMF_SYNTHESIS_TERMS)

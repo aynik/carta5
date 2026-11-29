@@ -1,4 +1,4 @@
-/** Configurable polyphase quadrature-mirror analysis and synthesis. */
+/** Sixteen-band polyphase quadrature-mirror analysis and synthesis. */
 
 import {
   QMF_ANALYSIS_START_SAMPLE,
@@ -16,330 +16,157 @@ import {
   QMF_ANALYSIS_ODD_PI_OVER_64_COSINES,
   QMF_ANALYSIS_PI_OVER_8_BUTTERFLY_SCALES,
   QMF_ANALYSIS_FILTER_COEFFICIENTS,
-  QMF_SYNTHESIS_DELAY_COMPONENTS,
-  QMF_SYNTHESIS_DELAY_ROW_OFFSETS,
   QMF_SYNTHESIS_FILTER_COEFFICIENTS,
   QMF_SYNTHESIS_MODULATION_COEFFICIENTS,
 } from '../core/tables.js'
 
-import { float32Round } from '../utils.js'
-
 /**
- * Preserve the reference spill order of the native sixteen-band polyphase sum.
- * Other supported widths use the dense configurable path below.
+ * Evaluate the sixteen polyphase FIR components for one analysis step.
  *
- * @param {Float32Array} input
- * @param {number} inputOffset
- * @param {Float32Array} accumulator
- * @param {Float64Array} extended
+ * @param {Float32Array} input Chronological time-domain window.
+ * @param {i32} inputOffset Starting offset in `input`.
+ * @param {Float64Array} polyphase Sixteen-component output vector.
  * @nativeUnchecked The analysis entry point validates the complete input window.
  */
-function filter16Band(input, inputOffset, accumulator, extended) {
+function filter16Band(input, inputOffset, polyphase) {
   const c = QMF_ANALYSIS_FILTER_COEFFICIENTS
-
-  for (let component = 0; component < 16; component++) {
+  for (let component = 0; component < QMF_BANDS; component++) {
     const coefficientOffset = component * QMF_ANALYSIS_TERMS
     const firstSample = component < 8 ? component : component + 8
     const secondSample = component < 8 ? 15 - component : 39 - component
-    const firstProduct = input[inputOffset + firstSample] * c[coefficientOffset]
-    accumulator[component] = float32Round(
-      input[inputOffset + secondSample] * c[coefficientOffset + 1] +
-        (component % 4 === 0 ? float32Round(firstProduct) : firstProduct)
-    )
+    let sum = 0
+    for (let segment = 0; segment < 12; segment++) {
+      const base = inputOffset + segment * 32
+      const term = coefficientOffset + segment * 2
+      sum +=
+        input[base + firstSample] * c[term] +
+        input[base + secondSample] * c[term + 1]
+    }
+    polyphase[component] = sum
   }
-
-  let extended7 = accumulator[7]
-  let extended8 = accumulator[8]
-  let extended10 = accumulator[10]
-  let extended11 = accumulator[11]
-  let extended12 = accumulator[12]
-  let extended13 = accumulator[13]
-  let extended14 = accumulator[14]
-  let extended15 = accumulator[15]
-
-  for (let segment = 1; segment < 12; segment++) {
-    const inputBase = inputOffset + segment * 32
-    const term = segment * 2
-
-    const product0 = float32Round(input[inputBase] * c[term])
-    accumulator[0] = float32Round(
-      accumulator[0] + product0 + input[inputBase + 15] * c[term + 1]
-    )
-    accumulator[1] = float32Round(
-      input[inputBase + 1] * c[QMF_ANALYSIS_TERMS + term] +
-        float32Round(
-          input[inputBase + 14] * c[QMF_ANALYSIS_TERMS + term + 1] +
-            accumulator[1]
-        )
-    )
-    const product2 = float32Round(
-      input[inputBase + 2] * c[QMF_ANALYSIS_TERMS * 2 + term]
-    )
-    accumulator[2] = float32Round(
-      accumulator[2] +
-        product2 +
-        input[inputBase + 13] * c[QMF_ANALYSIS_TERMS * 2 + term + 1]
-    )
-    accumulator[3] = float32Round(
-      accumulator[3] +
-        input[inputBase + 3] * c[QMF_ANALYSIS_TERMS * 3 + term] +
-        input[inputBase + 12] * c[QMF_ANALYSIS_TERMS * 3 + term + 1]
-    )
-    const product4 = float32Round(
-      input[inputBase + 4] * c[QMF_ANALYSIS_TERMS * 4 + term]
-    )
-    const product4Sum =
-      product4 + input[inputBase + 11] * c[QMF_ANALYSIS_TERMS * 4 + term + 1]
-    accumulator[4] = float32Round(accumulator[4] + product4Sum)
-    accumulator[5] = float32Round(
-      input[inputBase + 5] * c[QMF_ANALYSIS_TERMS * 5 + term] +
-        float32Round(
-          input[inputBase + 10] * c[QMF_ANALYSIS_TERMS * 5 + term + 1] +
-            accumulator[5]
-        )
-    )
-    const product6 = float32Round(
-      input[inputBase + 6] * c[QMF_ANALYSIS_TERMS * 6 + term]
-    )
-    accumulator[6] = float32Round(
-      accumulator[6] +
-        product6 +
-        input[inputBase + 9] * c[QMF_ANALYSIS_TERMS * 6 + term + 1]
-    )
-    extended7 =
-      accumulator[7] +
-      (input[inputBase + 7] * c[QMF_ANALYSIS_TERMS * 7 + term] +
-        input[inputBase + 8] * c[QMF_ANALYSIS_TERMS * 7 + term + 1])
-    accumulator[7] = float32Round(extended7)
-
-    extended8 =
-      input[inputBase + 31] * c[QMF_ANALYSIS_TERMS * 8 + term + 1] +
-      input[inputBase + 16] * c[QMF_ANALYSIS_TERMS * 8 + term] +
-      accumulator[8]
-    accumulator[8] = float32Round(extended8)
-    accumulator[9] = float32Round(
-      input[inputBase + 17] * c[QMF_ANALYSIS_TERMS * 9 + term] +
-        float32Round(
-          input[inputBase + 30] * c[QMF_ANALYSIS_TERMS * 9 + term + 1] +
-            accumulator[9]
-        )
-    )
-    extended10 =
-      accumulator[10] +
-      (input[inputBase + 18] * c[QMF_ANALYSIS_TERMS * 10 + term] +
-        input[inputBase + 29] * c[QMF_ANALYSIS_TERMS * 10 + term + 1])
-    accumulator[10] = float32Round(extended10)
-    extended11 =
-      accumulator[11] +
-      (input[inputBase + 19] * c[QMF_ANALYSIS_TERMS * 11 + term] +
-        input[inputBase + 28] * c[QMF_ANALYSIS_TERMS * 11 + term + 1])
-    accumulator[11] = float32Round(extended11)
-    extended12 =
-      accumulator[12] +
-      (input[inputBase + 20] * c[QMF_ANALYSIS_TERMS * 12 + term] +
-        input[inputBase + 27] * c[QMF_ANALYSIS_TERMS * 12 + term + 1])
-    accumulator[12] = float32Round(extended12)
-    extended13 =
-      accumulator[13] +
-      (input[inputBase + 21] * c[QMF_ANALYSIS_TERMS * 13 + term] +
-        input[inputBase + 26] * c[QMF_ANALYSIS_TERMS * 13 + term + 1])
-    accumulator[13] = float32Round(extended13)
-    extended14 =
-      accumulator[14] +
-      (input[inputBase + 22] * c[QMF_ANALYSIS_TERMS * 14 + term] +
-        input[inputBase + 25] * c[QMF_ANALYSIS_TERMS * 14 + term + 1])
-    accumulator[14] = float32Round(extended14)
-    const product15 =
-      input[inputBase + 24] * c[QMF_ANALYSIS_TERMS * 15 + term + 1] +
-      input[inputBase + 23] * c[QMF_ANALYSIS_TERMS * 15 + term]
-    extended15 = accumulator[15] + product15
-    accumulator[15] = float32Round(extended15)
-  }
-
-  extended[7] = extended7
-  extended[10] = extended10
-  extended[11] = extended11
-  extended[12] = extended12
-  extended[13] = extended13
-  extended[14] = extended14
-  extended[15] = extended15
 }
 
 /**
- * Preserve the reference factorization and spill order of 16-band modulation.
+ * Apply the sixteen-band cosine modulation butterfly.
  *
- * @param {Float32Array} polyphase
- * @param {Float64Array} extended
- * @param {Float32Array} output
+ * @param {Float64Array} polyphase Sixteen polyphase components.
+ * @param {Float32Array} output Sixteen subband output samples.
  * @nativeUnchecked The analysis entry point validates all sixteen component rows.
  */
-function modulate16Band(polyphase, extended, output) {
+function modulate16Band(polyphase, output) {
   const half = QMF_ANALYSIS_HALF_BUTTERFLY_SCALES
   const cos32 = QMF_ANALYSIS_ODD_PI_OVER_32_COSINES
   const cos16 = QMF_ANALYSIS_ODD_PI_OVER_16_COSINES
   const cos64 = QMF_ANALYSIS_ODD_PI_OVER_64_COSINES
   const pi8 = QMF_ANALYSIS_PI_OVER_8_BUTTERFLY_SCALES
 
-  const twoCosPi8 = pi8[0]
   const cosPi4 = half[0]
-  const twoCosPi32 = cos32[0]
-  const twoCosPi16 = cos16[0]
+  const r0 = polyphase[0] * cos64[7]
+  const r1 = polyphase[1] * cos64[6]
+  const r2 = polyphase[2] * cos64[5]
+  const r3 = polyphase[3] * cos64[4]
+  const r4 = polyphase[4] * cos64[3]
+  const r5 = polyphase[5] * cos64[2]
+  const r6 = polyphase[6] * cos64[1]
+  const r7 = polyphase[7] * cos64[0]
+  const r8 = polyphase[8] * cos64[8]
+  const r9 = polyphase[9] * cos64[9]
+  const r10 = polyphase[10] * cos64[10]
+  const r11 = polyphase[11] * cos64[11]
+  const r12 = polyphase[12] * cos64[12]
+  const r13 = polyphase[13] * cos64[13]
+  const r14 = polyphase[14] * cos64[14]
+  const r15 = polyphase[15] * cos64[15]
 
-  const rotated7Extended = extended[7] * cos64[0]
-  const rotated0Extended = polyphase[0] * cos64[7]
-  const rotated13Extended = extended[13] * cos64[13]
-  const rotated7 = float32Round(rotated7Extended)
-  const rotated5 = float32Round(polyphase[5] * cos64[2])
-  const rotated6Extended = polyphase[6] * cos64[1]
-  const rotated6 = float32Round(rotated6Extended)
-  const rotated4Extended = polyphase[4] * cos64[3]
-  const rotated4 = float32Round(rotated4Extended)
-  const rotated3 = float32Round(polyphase[3] * cos64[4])
-  const rotated3Extended = rotated3
-  const rotated2 = float32Round(polyphase[2] * cos64[5])
-  const rotated0 = float32Round(rotated0Extended)
-  const rotated1Extended = polyphase[1] * cos64[6]
-  const rotated8Extended = polyphase[8] * cos64[8]
-  const rotated8 = float32Round(rotated8Extended)
-  const rotated14Extended = extended[14] * cos64[14]
-  const rotated14 = float32Round(rotated14Extended)
-  const rotated15Extended = extended[15] * cos64[15]
-  const rotated9Extended = polyphase[9] * cos64[9]
-  const rotated9 = float32Round(rotated9Extended)
-  const rotated13 = float32Round(rotated13Extended)
-  const rotated10Extended = extended[10] * cos64[10]
-  const rotated10 = float32Round(rotated10Extended)
-  const rotated11Extended = extended[11] * cos64[11]
-  const rotated11 = float32Round(rotated11Extended)
-  const rotated12Extended = extended[12] * cos64[12]
+  const sum0 = r0 + r8 + r7 + r15
+  const mix0Term0 = (r7 - r15) * cos32[0]
+  const mix0Term1 = (r0 - r8) * cos32[7]
+  const mix0 = mix0Term0 + mix0Term1
+  const mixA = cos16[0] * (r7 + r15 - r0 - r8)
+  const mix1 = cos16[0] * (mix0Term0 - mix0Term1)
 
-  const sum0Extended = rotated0 + rotated8 + (rotated7 + rotated15Extended)
-  const mix0Term0Extended = (rotated7 - rotated15Extended) * twoCosPi32
-  const mix0Term1Extended = (rotated0 - rotated8) * cos32[7]
-  const mix0Extended = mix0Term0Extended + mix0Term1Extended
-  const mix0 = float32Round(mix0Extended)
-  const mixASum0Extended = rotated7 + rotated15Extended
-  const mixASum1Extended = rotated0 + rotated8
-  const mixAExtended = twoCosPi16 * (mixASum0Extended - mixASum1Extended)
-  const mix1 = float32Round(
-    twoCosPi16 * (mix0Term0Extended - mix0Term1Extended)
-  )
+  const sum1 = r14 + r1 + r6 + r9
+  const mix2Term0 = (r1 - r9) * cos32[6]
+  const mix2Term1 = (r6 - r14) * cos32[1]
+  const mixB = cos16[1] * (r6 + r14 - r1 - r9)
+  const mix2 = mix2Term1 + mix2Term0
+  const mix3 = cos16[1] * (mix2Term1 - mix2Term0)
 
-  const sum1Extended = rotated14 + rotated1Extended + (rotated6 + rotated9)
-  const sum1Float32 = float32Round(sum1Extended)
-  const mix2Term0Extended = (rotated1Extended - rotated9) * cos32[6]
-  const mixBInnerExtended = rotated6 + rotated14 - rotated1Extended - rotated9
-  const mixBInnerFloat32 = float32Round(mixBInnerExtended)
-  const mixBExtended = cos16[1] * mixBInnerFloat32
-  const mixB = float32Round(mixBExtended)
-  const mix2Term1Extended = float32Round(rotated6 - rotated14) * cos32[1]
-  const mix2 = float32Round(mix2Term1Extended + mix2Term0Extended)
-  const mix3 = float32Round(cos16[1] * (mix2Term1Extended - mix2Term0Extended))
+  const sum2 = r5 + r13 + r2 + r10
+  const mixC = cos16[2] * (r5 + r13 - r2 - r10)
+  const mix4Term0 = (r5 - r13) * cos32[2]
+  const mix4Term1 = (r2 - r10) * cos32[5]
+  const mix4 = mix4Term0 + mix4Term1
+  const mix5 = cos16[2] * (mix4Term0 - mix4Term1)
 
-  const sum2Pair0Extended = rotated5 + rotated13
-  const sum2Pair1Extended = rotated2 + rotated10
-  const sum2Extended = sum2Pair0Extended + sum2Pair1Extended
-  const sum2Float32 = float32Round(sum2Extended)
-  const mixCInnerExtended = sum2Pair0Extended - rotated2 - rotated10
-  const mixCInnerFloat32 = float32Round(mixCInnerExtended)
-  const mixCExtended = cos16[2] * mixCInnerFloat32
-  const mixC = float32Round(mixCExtended)
-  const mix4Term0Extended = (rotated5 - rotated13) * cos32[2]
-  const mix4Term1Extended = (rotated2 - rotated10) * cos32[5]
-  const mix4 = float32Round(mix4Term0Extended + mix4Term1Extended)
-  const mix5 = float32Round(cos16[2] * (mix4Term0Extended - mix4Term1Extended))
+  const sum3 = r3 + r4 + r11 + r12
+  const mix6Term0 = (r4 - r12) * cos32[3]
+  const mix6Term1 = (r3 - r11) * cos32[4]
+  const mixD = cos16[3] * (r4 + r12 - r3 - r11)
+  const mix6 = mix6Term0 + mix6Term1
+  const mix7 = cos16[3] * (mix6Term0 - mix6Term1)
 
-  const sum3Extended =
-    rotated3 + rotated4 + rotated11Extended + rotated12Extended
-  const mix6Term0Extended = (rotated4 - rotated12Extended) * cos32[3]
-  const mixDInnerExtended =
-    rotated4 + rotated12Extended - rotated3Extended - rotated11Extended
-  const mixDExtended = cos16[3] * mixDInnerExtended
-  const mix6Term1Extended = (rotated3Extended - rotated11) * cos32[4]
-  const mix6 = float32Round(mix6Term0Extended + mix6Term1Extended)
-  const mix6Term0SpilledExtended = float32Round(mix6Term0Extended)
-  const mix7 = float32Round(
-    cos16[3] * (mix6Term0SpilledExtended - mix6Term1Extended)
-  )
+  const out0 = (sum0 + sum1 + sum2 + sum3) * 0.5
+  const mid0 = cosPi4 * (sum0 - sum1 - sum2 + sum3)
+  const diff03 = (sum0 - sum3) * pi8[0]
+  const diff12 = (sum1 - sum2) * pi8[1]
+  const mid1 = half[1] * diff03 - half[2] * diff12
+  const mid2 = (mixA - mixD) * pi8[2]
+  const mid3 = (mixB - mixC) * pi8[3]
+  const avg2 = (mixA + mixB + mixC + mixD) * 0.5
+  const mid4 = (mid2 + mid3) * 0.5 - avg2
+  const mid5 = cosPi4 * (mixA - mixB - mixC + mixD) - mid4
+  const mid6 = half[1] * mid2 - half[2] * mid3 - mid5
 
-  const sumAllExtended = sum0Extended + sum1Float32 + sum2Float32 + sum3Extended
-  const out0Extended = sumAllExtended * 0.5
-  output[0] = float32Round(out0Extended)
-  const mid0Extended =
-    cosPi4 * (sum0Extended - sum1Float32 - sum2Float32 + sum3Extended)
-  const mid0 = float32Round(mid0Extended)
-  const diff03Extended = (sum0Extended - sum3Extended) * twoCosPi8
-  const diff12Extended = float32Round(sum1Float32 - sum2Float32) * pi8[1]
-  const diff12 = float32Round(diff12Extended)
-  const mid1Extended = half[1] * diff03Extended - half[2] * diff12
-  const mid1 = float32Round(mid1Extended)
-  const mid2Extended = (mixAExtended - mixDExtended) * pi8[2]
-  const mid2 = float32Round(mid2Extended)
-  const mid3Extended = (mixB - mixC) * pi8[3]
-  const avg2Pair0Extended = mixB + mixC
-  const avg2Pair1Extended = mixAExtended + mixDExtended
-  const avg2Extended = (avg2Pair0Extended + avg2Pair1Extended) * 0.5
-  const mid4Extended = (mid2 + mid3Extended) * 0.5 - avg2Extended
-  const mid4 = float32Round(mid4Extended)
-  const mid5Extended =
-    cosPi4 * (mixAExtended - mixB - mixC + mixDExtended) - mid4Extended
-  const mid6Extended = half[1] * mid2 - half[2] * mid3Extended - mid5Extended
-  const mid6 = float32Round(mid6Extended)
+  const avg1 = (mix0 + mix2 + mix4 + mix6) * 0.5
+  const out1 = avg1 - out0
+  const out2 = avg2 - out1
+  const mid7 = cosPi4 * (mix0 - mix2 - mix4 + mix6)
+  const mid8 = pi8[0] * (mix0 - mix6)
+  const mid9 = pi8[1] * (mix2 - mix4)
+  const mid10 = half[1] * mid8 - half[2] * mid9
+  const avg3 = (mix1 + mix3 + mix5 + mix7) * 0.5 - avg1
+  const out3 = avg3 - out2
+  const mid11 = (mid8 + mid9) * 0.5 - avg3
+  const out4 = (diff03 + diff12) * 0.5 - out3
+  const mid12 = (mix1 - mix7) * pi8[2]
+  const mid13 = (mix3 - mix5) * pi8[3]
+  const out5 = mid11 - out4
+  const out6 = mid4 - out5
+  const mid14Half = (mid12 + mid13 - mix1 - mix3 - mix5 - mix7) * 0.5
+  const mid15 = cosPi4 * (mix1 - mix3 - mix5 + mix7) - mid14Half
+  const mid16 = half[1] * mid12 - half[2] * mid13 - mid15
+  const mid17 = mid14Half - mid11
+  const out7 = mid17 - out6
+  const mid18 = mid7 - mid17
+  const out8 = mid0 - out7
+  const out9 = mid18 - out8
+  const mid19 = mid15 - mid18
+  const out10 = mid5 - out9
+  const out11 = mid19 - out10
+  const mid20 = mid10 - mid19
+  const out12 = mid1 - out11
+  const out13 = mid20 - out12
+  const mid21 = mid16 - mid20
+  const out14 = mid6 - out13
+  const out15 = mid21 - out14
 
-  const avg1Extended = (mix0 + mix2 + mix4 + mix6) * 0.5
-  const out1Extended = avg1Extended - output[0]
-  output[1] = float32Round(out1Extended)
-  const out2Extended = avg2Extended - out1Extended
-  output[2] = float32Round(out2Extended)
-  const mid7Extended = cosPi4 * (mix0 - mix2 - mix4 + mix6)
-  const mid7 = float32Round(mid7Extended)
-  const mid8Extended = twoCosPi8 * (mix0 - mix6)
-  const mid8 = float32Round(mid8Extended)
-  const mid9 = float32Round(pi8[1] * float32Round(mix2 - mix4))
-  const mid10Extended = half[1] * mid8 - half[2] * mid9
-  const mid10 = float32Round(mid10Extended)
-  const avg3Extended = (mix1 + mix3 + mix5 + mix7) * 0.5 - avg1Extended
-  const out3Extended = avg3Extended - out2Extended
-  output[3] = float32Round(out3Extended)
-  const mid11Extended = (mid8 + mid9) * 0.5 - avg3Extended
-  const mid11 = float32Round(mid11Extended)
-  const out4Extended = (diff03Extended + diff12) * 0.5 - out3Extended
-  output[4] = float32Round(out4Extended)
-  const mid12Extended = (mix1 - mix7) * pi8[2]
-  const mid13Extended = (mix3 - mix5) * pi8[3]
-  const out5Extended = mid11Extended - out4Extended
-  output[5] = float32Round(out5Extended)
-  const out6Extended = mid4 - out5Extended
-  output[6] = float32Round(out6Extended)
-  const mid14Extended =
-    mid12Extended + mid13Extended - mix1 - mix3 - mix5 - mix7
-  const mid14HalfExtended = mid14Extended * 0.5
-  const mid15Extended = cosPi4 * (mix1 - mix3 - mix5 + mix7) - mid14HalfExtended
-  const mid16Extended =
-    half[1] * mid12Extended - half[2] * mid13Extended - mid15Extended
-  const mid17Extended = mid14HalfExtended - mid11
-  const out7Extended = mid17Extended - output[6]
-  output[7] = float32Round(out7Extended)
-  const mid18Extended = mid7 - mid17Extended
-  const out8Extended = mid0 - out7Extended
-  output[8] = float32Round(out8Extended)
-  const out9Extended = mid18Extended - out8Extended
-  output[9] = float32Round(out9Extended)
-  const mid19Extended = mid15Extended - mid18Extended
-  const out10Extended = mid5Extended - out9Extended
-  output[10] = float32Round(out10Extended)
-  const out11Extended = mid19Extended - out10Extended
-  output[11] = float32Round(out11Extended)
-  const mid20Extended = mid10 - mid19Extended
-  const out12Extended = mid1 - out11Extended
-  output[12] = float32Round(out12Extended)
-  const out13Extended = mid20Extended - out12Extended
-  output[13] = float32Round(out13Extended)
-  const mid21Extended = mid16Extended - mid20Extended
-  const out14Extended = mid6 - out13Extended
-  output[14] = float32Round(out14Extended)
-  const out15Extended = mid21Extended - out14Extended
-  output[15] = float32Round(out15Extended)
+  output[0] = out0
+  output[1] = out1
+  output[2] = out2
+  output[3] = out3
+  output[4] = out4
+  output[5] = out5
+  output[6] = out6
+  output[7] = out7
+  output[8] = out8
+  output[9] = out9
+  output[10] = out10
+  output[11] = out11
+  output[12] = out12
+  output[13] = out13
+  output[14] = out14
+  output[15] = out15
 }
 
 /**
@@ -361,7 +188,6 @@ export function analyzeQmf(input, outputBands, scratch) {
     ) ||
     !scratch ||
     scratch.polyphase?.length !== QMF_BANDS ||
-    scratch.extended?.length !== QMF_BANDS ||
     scratch.bands?.length !== QMF_BANDS
   ) {
     throw new RangeError('QMF analysis geometry is invalid')
@@ -376,13 +202,13 @@ export function analyzeQmf(input, outputBands, scratch) {
     throw new RangeError('QMF analysis window is incomplete')
   }
 
-  const { polyphase, extended, bands } = scratch
+  const { polyphase, bands } = scratch
 
   for (let sample = 0; sample < sampleCount; sample++) {
     const inputOffset =
       QMF_ANALYSIS_START_SAMPLE + sample * QMF_ANALYSIS_STEP_SAMPLES
-    filter16Band(input, inputOffset, polyphase, extended)
-    modulate16Band(polyphase, extended, bands)
+    filter16Band(input, inputOffset, polyphase)
+    modulate16Band(polyphase, bands)
     for (let band = 0; band < QMF_BANDS; band++) {
       outputBands[band][sample] = bands[band]
     }
@@ -391,8 +217,7 @@ export function analyzeQmf(input, outputBands, scratch) {
 }
 
 /**
- * Filter mirrored output phases together while preserving each spill sequence.
- * The sixteen-band table maps both phases to the same delayed components.
+ * Filter mirrored output phases together across the circular synthesis delay ring.
  *
  * @param {Float32Array} delay Validated synthesis delay ring.
  * @param {i32} delayRow Current delay-ring row.
@@ -401,16 +226,13 @@ export function analyzeQmf(input, outputBands, scratch) {
  * @nativeUnchecked The synthesis entry point validates both buffer capacities.
  */
 function filterSynthesis16(delay, delayRow, output, outputOffset) {
+  const c = QMF_SYNTHESIS_FILTER_COEFFICIENTS
   for (let sample = 0; sample < 8; sample++) {
     const firstOffset = sample * QMF_SYNTHESIS_TERMS
     const mirroredOffset = (15 - sample) * QMF_SYNTHESIS_TERMS
     let firstSum = 0
     let mirroredSum = 0
     for (let term = 0; term < QMF_SYNTHESIS_TERMS; term += 2) {
-      const first = firstOffset + term
-      const second = first + 1
-      // Paired taps consume consecutive ring rows and the two phase halves.
-      // Both offsets are below twice the ring size, so one subtraction wraps.
       const firstOffsetRow = delayRow + term
       const secondOffsetRow = firstOffsetRow + 1
       const firstRow =
@@ -423,17 +245,12 @@ function filterSynthesis16(delay, delayRow, output, outputOffset) {
           : secondOffsetRow - QMF_SYNTHESIS_DELAY_ROWS
       const firstValue = delay[firstRow * 16 + sample]
       const secondValue = delay[secondRow * 16 + 8 + sample]
-      firstSum = float32Round(
-        firstValue * QMF_SYNTHESIS_FILTER_COEFFICIENTS[first] +
-          secondValue * QMF_SYNTHESIS_FILTER_COEFFICIENTS[second] +
-          firstSum
-      )
-      mirroredSum = float32Round(
-        firstValue * QMF_SYNTHESIS_FILTER_COEFFICIENTS[mirroredOffset + term] +
-          secondValue *
-            QMF_SYNTHESIS_FILTER_COEFFICIENTS[mirroredOffset + term + 1] +
-          mirroredSum
-      )
+      firstSum +=
+        firstValue * c[firstOffset + term] +
+        secondValue * c[firstOffset + term + 1]
+      mirroredSum +=
+        firstValue * c[mirroredOffset + term] +
+        secondValue * c[mirroredOffset + term + 1]
     }
     output[outputOffset + sample] = firstSum
     output[outputOffset + 15 - sample] = mirroredSum
@@ -465,6 +282,7 @@ export function synthesizeQmf(inputBands, delay, delayRow, output, scratch) {
     delayRow >= QMF_SYNTHESIS_DELAY_ROWS ||
     !(output instanceof Float32Array) ||
     output.length < inputBands[0].length * QMF_BANDS ||
+    output.buffer === delay.buffer ||
     !scratch ||
     scratch.polyphase?.length !== QMF_BANDS ||
     scratch.bands?.length !== QMF_BANDS
@@ -472,9 +290,8 @@ export function synthesizeQmf(inputBands, delay, delayRow, output, scratch) {
     throw new RangeError('QMF synthesis geometry is invalid')
   }
 
-  const { polyphase, bands } = scratch
+  const { bands } = scratch
   const sampleCount = inputBands[0].length
-  const mirroredOutputs = QMF_BANDS === 16 && output.buffer !== delay.buffer
 
   for (let sample = 0; sample < sampleCount; sample++) {
     for (let band = 0; band < QMF_BANDS; band++) {
@@ -490,40 +307,10 @@ export function synthesizeQmf(inputBands, delay, delayRow, output, scratch) {
           QMF_SYNTHESIS_MODULATION_COEFFICIENTS[coefficientOffset + band] *
           bands[band]
       }
-      polyphase[component] = sum
-      delay[delayOffset + component] = polyphase[component]
+      delay[delayOffset + component] = sum
     }
 
-    const outputOffset = sample * QMF_BANDS
-    if (mirroredOutputs) {
-      filterSynthesis16(delay, delayRow, output, outputOffset)
-      delayRow = delayRow === 0 ? QMF_SYNTHESIS_DELAY_ROWS - 1 : delayRow - 1
-      continue
-    }
-    for (let outputSample = 0; outputSample < QMF_BANDS; outputSample++) {
-      const termOffset = outputSample * QMF_SYNTHESIS_TERMS
-      let sum = 0
-      for (let term = 0; term < QMF_SYNTHESIS_TERMS; term += 2) {
-        const first = termOffset + term
-        const second = first + 1
-        const firstRow =
-          (delayRow + QMF_SYNTHESIS_DELAY_ROW_OFFSETS[first]) %
-          QMF_SYNTHESIS_DELAY_ROWS
-        const secondRow =
-          (delayRow + QMF_SYNTHESIS_DELAY_ROW_OFFSETS[second]) %
-          QMF_SYNTHESIS_DELAY_ROWS
-        sum = float32Round(
-          delay[firstRow * QMF_BANDS + QMF_SYNTHESIS_DELAY_COMPONENTS[first]] *
-            QMF_SYNTHESIS_FILTER_COEFFICIENTS[first] +
-            delay[
-              secondRow * QMF_BANDS + QMF_SYNTHESIS_DELAY_COMPONENTS[second]
-            ] *
-              QMF_SYNTHESIS_FILTER_COEFFICIENTS[second] +
-            sum
-        )
-      }
-      output[outputOffset + outputSample] = sum
-    }
+    filterSynthesis16(delay, delayRow, output, sample * QMF_BANDS)
     delayRow = delayRow === 0 ? QMF_SYNTHESIS_DELAY_ROWS - 1 : delayRow - 1
   }
   return delayRow

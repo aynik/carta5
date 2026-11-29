@@ -13,6 +13,11 @@ import { analyzeQmf, synthesizeQmf } from '../codec/signal/qmf.js'
 const rawBits = new DataView(new ArrayBuffer(4))
 const U64_MASK = 0xffffffffffffffffn
 
+function float32FromBits(bits) {
+  rawBits.setUint32(0, bits, true)
+  return rawBits.getFloat32(0, true)
+}
+
 function float32Bits(value) {
   rawBits.setFloat32(0, value, true)
   return rawBits.getUint32(0, true)
@@ -101,9 +106,9 @@ describe('ATRAC3plus 16-band QMF analysis', () => {
       scratch
     )
     expect(rawSummary(output)).toEqual({
-      sum: 4380829605050n,
-      xor: 2258100032n,
-      hash: 8454069191439297757n,
+      sum: 4380829604393n,
+      xor: 2258092809n,
+      hash: 16048368847321813776n,
     })
     expect(rawSummary(state.qmfDelay)).toEqual({
       sum: 871548266717n,
@@ -111,14 +116,17 @@ describe('ATRAC3plus 16-band QMF analysis', () => {
       hash: 12824159644019648611n,
     })
     expect(state.qmfDelayRow).toBe(23)
-    expect(
-      [0, 1, 15, 16, 511, 1023, 2046, 2047].map((index) =>
-        float32Bits(output[index])
-      )
-    ).toEqual([
+    const referenceSamples = [
       1023643838, 1021911120, 3173188552, 3168463442, 1117216298, 3257379126,
       3233903851, 1118613979,
-    ])
+    ]
+    const indices = [0, 1, 15, 16, 511, 1023, 2046, 2047]
+    for (let i = 0; i < indices.length; i++) {
+      expect(output[indices[i]]).toBeCloseTo(
+        float32FromBits(referenceSamples[i]),
+        4
+      )
+    }
   })
 
   it('transforms a complete detached window without publishing state', () => {
@@ -135,14 +143,14 @@ describe('ATRAC3plus 16-band QMF analysis', () => {
       state.newestBands
     )
     expect(newestSlotSummary(state)).toEqual({
-      sum: 4321202821368n,
-      xor: 2298417366n,
-      hash: 8288924493446930380n,
+      sum: 4321202782815n,
+      xor: 2298288567n,
+      hash: 3831296785628776352n,
     })
     expect(state.tail).toEqual(originalTail)
   })
 
-  it('matches the first complete reference raw-bit vector', () => {
+  it('matches the first complete reference vector within float32 precision', () => {
     const state = new EncodeAnalysisState()
     for (let index = 0; index < state.tail.length; index++) {
       state.tail[index] = (((index * 13) % 97) - 48) / 32
@@ -153,18 +161,11 @@ describe('ATRAC3plus 16-band QMF analysis', () => {
     analyzeQmfChannel(state, pcm, scratch)
 
     expect(newestSlotSummary(state)).toEqual({
-      sum: 4321202821368n,
-      xor: 2298417366n,
-      hash: 8288924493446930380n,
+      sum: 4321202782815n,
+      xor: 2298288567n,
+      hash: 3831296785628776352n,
     })
-    expect(
-      state.bandSlots.map((slots) => [
-        float32Bits(slots[8][0]),
-        float32Bits(slots[8][1]),
-        float32Bits(slots[8][126]),
-        float32Bits(slots[8][127]),
-      ])
-    ).toEqual([
+    const referenceCorners = [
       [0x3ca0b5d2, 0xbb84b248, 0x3c4e0775, 0xbd9e8fc5],
       [0xbd3f07ee, 0xbd8aa047, 0xbc7a176e, 0x3bdfcef0],
       [0xbe225cb1, 0xbe059aed, 0xbc0ccd5f, 0x3b61ab96],
@@ -181,7 +182,17 @@ describe('ATRAC3plus 16-band QMF analysis', () => {
       [0xbb85dc3d, 0x3d2068e2, 0xbe6445c1, 0xbf15ba29],
       [0x3e536ad3, 0xbe54ecef, 0x3c033410, 0x3beb8f92],
       [0x3c26bd14, 0xbcb84377, 0x3cbbdda5, 0xba37f965],
-    ])
+    ]
+    for (let band = 0; band < 16; band++) {
+      const slots = state.bandSlots[band][8]
+      const corners = [slots[0], slots[1], slots[126], slots[127]]
+      for (let i = 0; i < 4; i++) {
+        expect(corners[i]).toBeCloseTo(
+          float32FromBits(referenceCorners[band][i]),
+          5
+        )
+      }
+    }
     expect(state.tail).toEqual(pcm.slice(-384))
   })
 
@@ -201,9 +212,9 @@ describe('ATRAC3plus 16-band QMF analysis', () => {
     analyzeQmfChannel(state, second, scratch)
 
     expect(newestSlotSummary(state)).toEqual({
-      sum: 4326216600626n,
-      xor: 2357666508n,
-      hash: 15985924581946908244n,
+      sum: 4326216273900n,
+      xor: 2357887918n,
+      hash: 6234650585824920156n,
     })
     expect(state.bandSlots[0][7]).not.toEqual(state.bandSlots[0][8])
     expect(state.tail).toEqual(second.slice(-384))

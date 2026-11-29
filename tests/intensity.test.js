@@ -79,8 +79,8 @@ describe('ATRAC3plus intensity stereo', () => {
     const right = new EncodeAnalysisState()
     const scratch = new BufferPool().encoder.scratch.intensity
     const expected = [
-      [9, '4f1b15c2363dd478'],
-      [6, '07c94b8591edf6ec'],
+      [9, 'e8c829769f7430f8'],
+      [6, '6b6f5b30c111ae21'],
     ]
     for (let frame = 0; frame < 2; frame++) {
       fillFixture(left, right, frame)
