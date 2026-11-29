@@ -29,41 +29,78 @@ import {
  * Complex state and topology owners live in `codec/state`. Raw buffers that
  * need no invariants or behavior are allocated here at their ownership site.
  */
+/**
+ * Allocate profile-neutral encoder state, transaction, and scratch storage.
+ *
+ * @returns {object}
+ */
+function createEncoderPool() {
+  return {
+    state: new EncoderState(),
+    frame: new EncoderFrameState(),
+    scratch: {
+      qmf: new QmfScratch(),
+      intensity: new IntensityScratch(),
+      tone: new ToneAnalysisScratch(),
+      toneSwapGates: Array.from(
+        { length: MAX_CODING_UNITS },
+        () => new ToneSwapGate()
+      ),
+      mdct: new MdctScratch(),
+      gain: new GainAnalysisScratch(),
+      spectrumSyntax: new SpectrumSyntaxScratch(),
+      packedFrame: new Uint8Array(
+        MAX_FRAME_BYTES + FRAME_PACK_SCRATCH_SLACK_BYTES
+      ),
+    },
+  }
+}
+
+/**
+ * Allocate profile-neutral decoder state, transaction, and scratch storage.
+ *
+ * @returns {object}
+ */
+function createDecoderPool() {
+  return {
+    state: new DecoderState(),
+    frame: new DecoderFrameState(),
+    scratch: {
+      syntax: new FrameDecodeStorage(),
+      spectralReconstruction: new SpectralReconstructionScratch(),
+      inverseMdct: new MdctScratch(),
+      qmf: new QmfScratch(),
+      toneSynthesis: new ToneSynthesisScratch(),
+    },
+  }
+}
+
 export class BufferPool {
   /**
-   * Allocate profile-neutral encoder and decoder storage.
+   * Prepare lazy profile-neutral encoder and decoder storage owners.
    */
   constructor() {
-    this.encoder = {
-      state: new EncoderState(),
-      frame: new EncoderFrameState(),
-      scratch: {
-        qmf: new QmfScratch(),
-        intensity: new IntensityScratch(),
-        tone: new ToneAnalysisScratch(),
-        toneSwapGates: Array.from(
-          { length: MAX_CODING_UNITS },
-          () => new ToneSwapGate()
-        ),
-        mdct: new MdctScratch(),
-        gain: new GainAnalysisScratch(),
-        spectrumSyntax: new SpectrumSyntaxScratch(),
-        packedFrame: new Uint8Array(
-          MAX_FRAME_BYTES + FRAME_PACK_SCRATCH_SLACK_BYTES
-        ),
-      },
-    }
+    this._encoder = null
+    this._decoder = null
+  }
 
-    this.decoder = {
-      state: new DecoderState(),
-      frame: new DecoderFrameState(),
-      scratch: {
-        syntax: new FrameDecodeStorage(),
-        spectralReconstruction: new SpectralReconstructionScratch(),
-        inverseMdct: new MdctScratch(),
-        qmf: new QmfScratch(),
-        toneSynthesis: new ToneSynthesisScratch(),
-      },
-    }
+  /**
+   * Lazily allocate and return reusable encoder storage.
+   *
+   * @returns {object}
+   */
+  get encoder() {
+    if (this._encoder === null) this._encoder = createEncoderPool()
+    return this._encoder
+  }
+
+  /**
+   * Lazily allocate and return reusable decoder storage.
+   *
+   * @returns {object}
+   */
+  get decoder() {
+    if (this._decoder === null) this._decoder = createDecoderPool()
+    return this._decoder
   }
 }

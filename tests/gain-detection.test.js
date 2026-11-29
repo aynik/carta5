@@ -102,7 +102,7 @@ function hashState(channels, bandCount) {
       hash = mix(hash, band.duplicateCount)
       for (let entry = 0; entry < 128; entry++) {
         for (const field of POINT_FIELDS) {
-          hash = mix(hash, band.points[field][entry])
+          hash = mix(hash, band.points[field]?.[entry] ?? 0)
         }
       }
     }

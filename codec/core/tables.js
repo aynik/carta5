@@ -2105,9 +2105,6 @@ export const CORE_MODE_EXCLUSIVE_THRESHOLDS = Object.freeze([
 export const GAIN_POINT_FIELDS = Object.freeze([
   'index',
   'delta',
-  'nextActiveOffset',
-  'nextByIndexOffset',
-  'previousByIndexOffset',
   'disabled',
   'step',
   'hasLink',
@@ -2140,18 +2137,6 @@ export const NOISE_FLOOR_44100 = new Uint8Array([
 export const NOISE_FLOOR_48000 = new Uint8Array([
   0, 0, 0, 0, 0, 0, 0, 1, 1, 2, 2, 2, 3, 3, 4, 4, 6, 6, 6, 6, 7, 7, 8, 8, 9, 10,
   11, 11, 13, 14, 15, 16,
-])
-
-export const PERSISTED_POINT_FIELDS = Object.freeze([
-  ['index', 'index'],
-  ['delta', 'delta'],
-  ['disabled', 'disabled'],
-  ['step', 'step'],
-  ['hasLink', 'hasLink'],
-  ['linkGroupDelta', 'linkGroupDelta'],
-  ['linkIndex', 'linkIndex'],
-  ['spanCost', 'spanCost'],
-  ['pointCount', 'pointCount'],
 ])
 
 export const SECOND_PASS_NEGATIVE_WEIGHTS = Object.freeze([

@@ -27,7 +27,7 @@ import {
 import { GainCodingPlan, GainSyntaxModeProfile } from './coding.js'
 import { GainScaleScratch } from '../transform.js'
 
-import { PERSISTED_POINT_FIELDS } from '../../core/tables.js'
+import { GAIN_POINT_FIELDS } from '../../core/tables.js'
 
 /**
  * Translate a history generation and point ordinal into the flat gain-point arena index.
@@ -213,8 +213,8 @@ export class GainPointWorkArena {
         const source = persistedGroup * GAIN_DETECTION_GROUP_ENTRIES + index
         const destination = this.entries[generationSlot(generation, index)]
         destination.reset()
-        for (const [property, field] of PERSISTED_POINT_FIELDS) {
-          destination[property] = persisted.points[field][source]
+        for (const field of GAIN_POINT_FIELDS) {
+          destination[field] = persisted.points[field][source]
         }
       }
     }
@@ -233,12 +233,9 @@ export class GainPointWorkArena {
     for (let index = 0; index < copied; index++) {
       const source = this.entries[generationSlot(generation, index)]
       const destination = persistedGroup * GAIN_DETECTION_GROUP_ENTRIES + index
-      for (const [property, field] of PERSISTED_POINT_FIELDS) {
-        persisted.points[field][destination] = source[property]
+      for (const field of GAIN_POINT_FIELDS) {
+        persisted.points[field][destination] = source[field]
       }
-      persisted.points.nextActiveOffset[destination] = 0
-      persisted.points.nextByIndexOffset[destination] = 0
-      persisted.points.previousByIndexOffset[destination] = 0
     }
   }
 
@@ -677,11 +674,13 @@ export function lowRateGainScratchDepth(channelCount, coreMode) {
  */
 export class LowRateGainScratch {
   /**
-   * Allocate nested candidate work to a bounded retry depth.
+   * Allocate nested candidate work to a bounded retry depth, sharing one
+   * non-reentrant leaf overflow frontier across levels.
    *
    * @param {number} [nestedDepth=2] Remaining nested adjustment depth.
+   * @param {GainOverflowScratch} [sharedOverflow] Reusable leaf overflow scratch.
    */
-  constructor(nestedDepth = 2) {
+  constructor(nestedDepth = 2, sharedOverflow = new GainOverflowScratch()) {
     if (!Number.isInteger(nestedDepth) || nestedDepth < 0) {
       throw new RangeError('ATRAC3plus nested gain scratch depth is invalid')
     }
@@ -695,7 +694,7 @@ export class LowRateGainScratch {
     this.loweredEffect = new SignalComparison()
     this.peakEnvelopes = new PeakEnvelopeComparison(GAIN_WINDOW_BLOCKS)
     this.recordPolicy = new GainRecordPolicyScratch()
-    this.overflow = new GainOverflowScratch()
+    this.overflow = sharedOverflow
     this.overflowIncumbentCandidates = createOverflowIncumbentCandidates()
     this.overflowIncumbentCount = 0
     this.selectedBlocks = createGainCandidateBank()
@@ -730,7 +729,9 @@ export class LowRateGainScratch {
       optimizedBits: 0,
     }
     this.nested =
-      nestedDepth > 0 ? new LowRateGainScratch(nestedDepth - 1) : null
+      nestedDepth > 0
+        ? new LowRateGainScratch(nestedDepth - 1, sharedOverflow)
+        : null
   }
 }
 

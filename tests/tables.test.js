@@ -21,7 +21,7 @@ function checksum(values, rawValue = (value) => value) {
 
 describe('canonical ATRAC3plus tables', () => {
   it('centralizes every canonical ATRAC3plus lookup table', () => {
-    expect(Object.keys(tables)).toHaveLength(107)
+    expect(Object.keys(tables)).toHaveLength(106)
   })
 
   it('preserves codec table shapes and typed ownership', () => {

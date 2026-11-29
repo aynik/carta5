@@ -1,6 +1,6 @@
 /** Directional ATRAC3plus frame-state publication. */
 
-import { copyDecoderState } from './decoder/image.js'
+import { copyDecoderState, publishDecoderState } from './decoder/image.js'
 import { copyEncoderState, publishEncoderState } from './encoder.js'
 
 /**
@@ -90,11 +90,9 @@ export function commitEncoderFrame(context) {
  * @returns {Function} Transaction capture stage.
  */
 export function beginDecoderFrame(context) {
+  const decoder = context.bufferPool.decoder
   return (frame) => {
-    copyDecoderState(
-      context.bufferPool.decoder.state,
-      context.bufferPool.decoder.frame
-    )
+    copyDecoderState(decoder.state, decoder.frame, decoder.state.topology)
     return frame
   }
 }
@@ -110,7 +108,7 @@ export function commitDecoderFrame(context) {
   const rotateHistory = rotateDecoderHistory(context)
   return (frame) => {
     rotateHistory(frame)
-    copyDecoderState(decoder.frame, decoder.state)
+    publishDecoderState(decoder.state, decoder.frame)
     return frame
   }
 }

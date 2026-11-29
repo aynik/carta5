@@ -165,6 +165,24 @@ export class DecodeChannelState {
   }
 
   /**
+   * Copy only cross-frame channel history required before unpacking the next frame.
+   *
+   * @param {DecodeChannelState} destination
+   */
+  copyHistoryTo(destination) {
+    destination.channelOrdinal = this.channelOrdinal
+    destination.sharedIndex = this.sharedIndex
+    destination.primaryChannelIndex = this.primaryChannelIndex
+    for (let band = 0; band < 16; band++) {
+      this.previousGainRecords[band].copyTo(
+        destination.previousGainRecords[band]
+      )
+    }
+    destination.previousGainWindowFlags.set(this.previousGainWindowFlags)
+    this.toneSlots[0].copyTo(destination.toneSlots[0])
+  }
+
+  /**
    * Rotate accepted current gain/window/tone payloads into prior history.
    *
    * @returns {DecodeChannelState}
@@ -321,13 +339,33 @@ export function initializeDecoderStream(profile, decoder) {
 }
 
 /**
- * Copy all currently ported decoder state into detached transaction storage.
+ * Copy committed decoder state into detached transaction storage.
  *
- * @param {DecoderState} source Committed decoder state.
+ * When a stream topology is provided, only active coding units and cross-frame
+ * histories are copied; ephemeral per-frame syntax and quantized spectra are
+ * overwritten during unpacking.
+ *
+ * @param {DecoderStateImage} source Committed decoder state.
  * @param {DecoderStateImage} destination Detached frame transaction.
+ * @param {StreamTopology|null} [topology=null] Optional active stream topology.
  * @returns {void}
  */
-export function copyDecoderState(source, destination) {
+export function copyDecoderState(source, destination, topology = null) {
+  if (topology !== null) {
+    for (let unit = 0; unit < topology.codingUnitCount; unit++) {
+      const channels = topology.codingUnitChannels[unit]
+      for (let ordinal = 0; ordinal < channels.length; ordinal++) {
+        const channelIndex = channels.at(ordinal)
+        source.channelBlocks[channelIndex].copyHistoryTo(
+          destination.channelBlocks[channelIndex]
+        )
+        source.synthesisCodingUnits[unit][ordinal].copyTo(
+          destination.synthesisCodingUnits[unit][ordinal]
+        )
+      }
+    }
+    return
+  }
   for (let index = 0; index < source.sharedCodingUnits.length; index++) {
     source.sharedCodingUnits[index].copyTo(destination.sharedCodingUnits[index])
   }
@@ -341,4 +379,25 @@ export function copyDecoderState(source, destination) {
       )
     }
   }
+}
+
+/**
+ * Atomically publish the detached decoder image by swapping persistent owners.
+ *
+ * @param {DecoderState} committed Persistent decoder history.
+ * @param {DecoderFrameState} detached Accepted detached frame state.
+ * @returns {void}
+ */
+export function publishDecoderState(committed, detached) {
+  const sharedCodingUnits = committed.sharedCodingUnits
+  committed.sharedCodingUnits = detached.sharedCodingUnits
+  detached.sharedCodingUnits = sharedCodingUnits
+
+  const channelBlocks = committed.channelBlocks
+  committed.channelBlocks = detached.channelBlocks
+  detached.channelBlocks = channelBlocks
+
+  const synthesisCodingUnits = committed.synthesisCodingUnits
+  committed.synthesisCodingUnits = detached.synthesisCodingUnits
+  detached.synthesisCodingUnits = synthesisCodingUnits
 }
