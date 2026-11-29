@@ -1,6 +1,10 @@
 /** ATRAC3plus scale-factor representation pricing and wire emission. */
 
-import { packableSymbolBits, writeCanonicalSymbol } from '../entropy.js'
+import {
+  lowestCostMode,
+  packableSymbolBits,
+  writeCanonicalSymbol,
+} from '../entropy.js'
 import {
   SCALE_FACTOR_DIRECT_CODEBOOKS,
   SCALE_FACTOR_GROUP_CODEBOOKS,
@@ -263,42 +267,6 @@ function symbolBitsByCodebook(codebooks, symbols, symbolCount, costs) {
 }
 
 /**
- * Return the first scale-factor mode attaining the minimum measured cost.
- *
- * @param {ArrayLike<number>} costs
- * @returns {number}
- */
-function lowestCostMode(costs) {
-  let mode = 0
-  let cost = costs[0]
-  for (let candidate = 1; candidate < costs.length; candidate++) {
-    if (costs[candidate] < cost) {
-      mode = candidate
-      cost = costs[candidate]
-    }
-  }
-  return mode
-}
-
-/**
- * Choose the lowest positive-cost scale-factor mode while using the seed to break ties.
- *
- * @param {ArrayLike<number>} costs
- * @returns {number}
- */
-function seededPositiveCostMode(costs) {
-  let mode = 0
-  let cost = costs[0]
-  for (let candidate = 1; candidate < costs.length; candidate++) {
-    if (costs[candidate] > 0 && costs[candidate] < cost) {
-      mode = candidate
-      cost = costs[candidate]
-    }
-  }
-  return mode
-}
-
-/**
  * Construct the direct scale-factor range candidate and its exact payload cost.
  *
  * @param {ArrayLike<number>} values
@@ -355,38 +323,38 @@ function rawRangePlan(values, offset, count, slot, scratch) {
  * @returns {boolean}
  */
 function shapeRangePlan(values, offset, count, slot, scratch) {
+  let validPrefix = 0
+  while (
+    validPrefix < count &&
+    ((values[offset + validPrefix] | 0) + SCALE_FACTOR_SHAPE_BIAS) >>> 0 <=
+      SCALE_FACTOR_GROUP_MASK
+  ) {
+    validPrefix++
+  }
   let found = false
   let bestLead = 0
   let bestWidth = 0
   let bestBase = 0
   let bestBits = 0
-  for (let lead = 0; lead < count; lead++) {
-    let valid = true
-    for (let band = 0; band < lead; band++) {
-      if (
-        ((values[offset + band] | 0) + SCALE_FACTOR_SHAPE_BIAS) >>> 0 >
-        SCALE_FACTOR_GROUP_MASK
-      ) {
-        valid = false
-        break
-      }
+  let minimum = 0
+  let maximum = 0
+  for (let lead = count - 1; lead >= 0; lead--) {
+    const value = values[offset + lead] | 0
+    if (lead === count - 1) {
+      minimum = value
+      maximum = value
+    } else {
+      if (value < minimum) minimum = value
+      if (value > maximum) maximum = value
     }
-    if (!valid) continue
-    let minimum = values[offset + lead] | 0
-    let maximum = minimum
-    for (let band = lead + 1; band < count; band++) {
-      const value = values[offset + band] | 0
-      minimum = Math.min(minimum, value)
-      maximum = Math.max(maximum, value)
-    }
+    const range = maximum - minimum
+    if (range > 7) break
+    if (lead > validPrefix) continue
     if ((minimum + SCALE_FACTOR_SHAPE_BIAS) >>> 0 > SCALE_FACTOR_GROUP_MASK)
       continue
-    const range = maximum - minimum
-    const width =
-      range === 0 ? 0 : range <= 1 ? 1 : range <= 3 ? 2 : range <= 7 ? 3 : -1
-    if (width < 0) continue
+    const width = range === 0 ? 0 : range <= 1 ? 1 : range <= 3 ? 2 : 3
     const bits = lead * 4 + (count - lead) * width
-    if (!found || bits < bestBits) {
+    if (!found || bits <= bestBits) {
       found = true
       bestLead = lead
       bestWidth = width
@@ -526,7 +494,7 @@ function planPrimary(block, count, groupCount, destination, scratch) {
   const choiceBits = scratch.choiceBits
   choiceBits[0] = count * IO_SCALE_FACTOR_SYNTAX_SCALE_FACTOR_RAW_BITS
   choiceBits[2] = SCALE_FACTOR_FORBIDDEN_BITS
-  scratch.rangeCosts.fill(0)
+  scratch.rangeCosts.fill(SCALE_FACTOR_FORBIDDEN_BITS)
   let validSubmodes = 0
   for (let submode = 0; submode <= 2; submode++) {
     const offset = submode * QUANTIZATION_UNIT_COUNT
@@ -542,13 +510,13 @@ function planPrimary(block, count, groupCount, destination, scratch) {
     rawRangePlan(rows, offset, count, submode, scratch)
   }
   shapeRangePlan(rows, 3 * QUANTIZATION_UNIT_COUNT, count, 3, scratch)
-  const selectedRange = seededPositiveCostMode(scratch.rangeCosts)
+  const selectedRange = lowestCostMode(scratch.rangeCosts)
   encode.lead = scratch.rangeLeads[selectedRange]
   encode.width = scratch.rangeWidths[selectedRange]
   encode.base = scratch.rangeBases[selectedRange] >>> 0
   choiceBits[1] = scratch.rangeCosts[selectedRange]
 
-  scratch.deltaCosts.fill(0)
+  scratch.deltaCosts.fill(SCALE_FACTOR_FORBIDDEN_BITS)
   for (let submode = 0; submode <= 2; submode++) {
     if ((validSubmodes & (1 << submode)) === 0) continue
     const symbolCount = directDeltaSymbols(
@@ -577,7 +545,7 @@ function planPrimary(block, count, groupCount, destination, scratch) {
       scratch.costs[selected] + MODE3_SHAPE_HEADER_BITS_EXCLUDING_FIRST_DELTA
     scratch.deltaCodebooks[3] = selected
   }
-  const selectedDelta = seededPositiveCostMode(scratch.deltaCosts)
+  const selectedDelta = lowestCostMode(scratch.deltaCosts)
   choiceBits[3] = scratch.deltaCosts[selectedDelta]
 
   const selected = lowestCostMode(choiceBits)

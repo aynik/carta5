@@ -174,60 +174,45 @@ function decodeToneCounts(slots, present, ordinal, count, mode, reader) {
 }
 
 /**
- * Return the wrapped upward distance between two coded tone values.
+ * Return the minimum bit width in 1..10 required to encode a non-negative integer.
+ *
+ * @param {number} value Non-negative integer bound.
+ * @returns {number} Bit width in 1..10.
+ */
+function boundedWidth10(value) {
+  let bits = 1
+  while (bits < 10 && value >= 1 << bits) bits++
+  return bits
+}
+
+/**
+ * Return the wrapped upward bit width between two coded tone values.
  *
  * @param {number} previous
  * @returns {number}
  */
-function upwardBits(previous) {
-  if (previous <= 0x1ff) return 10
-  if (previous <= 0x2ff) return 9
-  if (previous <= 0x37f) return 8
-  if (previous <= 0x3bf) return 7
-  if (previous <= 0x3df) return 6
-  if (previous <= 0x3ef) return 5
-  if (previous <= 0x3f7) return 4
-  if (previous <= 0x3fb) return 3
-  if (previous <= 0x3fd) return 2
-  return 1
+export function upwardToneBits(previous) {
+  return previous >= 0x3fe ? 1 : boundedWidth10(0x3ff - previous)
 }
 
 /**
- * Add a wrapped upward delta in the coded tone-value domain.
+ * Return the upward base offset in the coded tone-value domain.
  *
  * @param {number} previous
  * @returns {number}
  */
-function upwardAdd(previous) {
-  if (previous <= 0x1ff) return 0
-  if (previous <= 0x2ff) return 0x200
-  if (previous <= 0x37f) return 0x300
-  if (previous <= 0x3bf) return 0x380
-  if (previous <= 0x3df) return 0x3c0
-  if (previous <= 0x3ef) return 0x3e0
-  if (previous <= 0x3f7) return 0x3f0
-  if (previous <= 0x3fb) return 0x3f8
-  if (previous <= 0x3fd) return 0x3fc
-  return 0x3fe
+export function upwardToneAdd(previous) {
+  return (0x400 - (1 << upwardToneBits(previous))) & 0x3ff
 }
 
 /**
- * Reverse the requested low-order bits for the tone frequency code.
+ * Return the bit width for a descending tone frequency code.
  *
  * @param {number} next
  * @returns {number}
  */
-function reverseBits(next) {
-  if (next <= 1) return 1
-  if (next <= 3) return 2
-  if (next <= 7) return 3
-  if (next <= 0x0f) return 4
-  if (next <= 0x1f) return 5
-  if (next <= 0x3f) return 6
-  if (next <= 0x7f) return 7
-  if (next <= 0xff) return 8
-  if (next <= 0x1ff) return 9
-  return 10
+export function reverseToneBits(next) {
+  return next <= 1 ? 1 : boundedWidth10(next)
 }
 
 /**
@@ -248,12 +233,12 @@ function decodeCodedFrequencies(record, syntax, band, reader) {
     for (let item = 1; item < count; item++) {
       const previous = record.steps[item - 1]
       record.steps[item] =
-        reader.read(upwardBits(previous)) + upwardAdd(previous)
+        reader.read(upwardToneBits(previous)) + upwardToneAdd(previous)
     }
   } else {
     record.steps[count - 1] = reader.read(10)
     for (let item = count - 2; item >= 0; item--) {
-      record.steps[item] = reader.read(reverseBits(record.steps[item + 1]))
+      record.steps[item] = reader.read(reverseToneBits(record.steps[item + 1]))
     }
   }
 }

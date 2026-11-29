@@ -12,7 +12,6 @@ import { packChannelSpectrum } from '../spectrum/coding.js'
 import { SpectrumSyntaxScratch } from '../../state/spectrum/syntax.js'
 import { packToneSection } from '../tone/writer.js'
 import { ToneCodingPlan } from '../../state/tone.js'
-import { BlockHeaderSyntax, NoiseSyntax, PresenceSyntax } from '../records.js'
 
 /**
  * Verify that every planned sidechain and accounting owner is bound to a valid mono or stereo transaction.
@@ -53,17 +52,23 @@ function validateTransaction(transaction, shared) {
  * @param {BitWriter|BitCounter} sink
  */
 function packStereoPresence(shared, sink) {
-  for (const index of [1, 0]) {
-    new PresenceSyntax(
-      shared.presenceEnabled[index],
-      shared.presenceMixed[index],
-      shared.presenceFlags[index]
-    ).pack(shared.mapCount, sink)
+  const count = shared.mapCount
+  for (let index = 1; index >= 0; index--) {
+    const enabled = shared.presenceEnabled[index] ? 1 : 0
+    sink.write(enabled, 1)
+    if (enabled === 0) continue
+    const mixed = shared.presenceMixed[index] ? 1 : 0
+    sink.write(mixed, 1)
+    if (mixed === 0) continue
+    const flags = shared.presenceFlags[index]
+    for (let item = 0; item < count; item++) {
+      sink.write(flags[item] ? 1 : 0, 1)
+    }
   }
 }
 
 /**
- * Write one selected coding unit using its retained coefficient rows.
+ * Pack one coding unit with retained coefficient symbols.
  *
  * @param {CodingUnitAllocationTransaction} transaction Selected transaction.
  * @param {SharedState} shared Detached shared coding-unit state.
@@ -71,7 +76,7 @@ function packStereoPresence(shared, sink) {
  * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
  * @returns {number} Exact written bit length.
  */
-function writeCodingUnit(transaction, shared, scratch, sink) {
+export function packCodingUnit(transaction, shared, scratch, sink) {
   validateTransaction(transaction, shared)
   if (
     !Array.isArray(transaction.symbols) ||
@@ -83,7 +88,8 @@ function writeCodingUnit(transaction, shared, scratch, sink) {
     throw new TypeError('ATRAC3plus coding-unit pack sink is invalid')
   }
   const start = sink.bitPosition
-  new BlockHeaderSyntax(shared.bandLimit, shared.muteFlag).pack(sink)
+  sink.write(shared.bandLimit - 1, 5)
+  sink.write(shared.muteFlag ? 1 : 0, 1)
   packWordLengthSection(
     transaction.channelBlocks,
     transaction.wordLengthTransaction,
@@ -116,23 +122,11 @@ function writeCodingUnit(transaction, shared, scratch, sink) {
   }
   packGainSection(transaction.gainPlan, sink)
   packToneSection(transaction.channelBlocks, transaction.tonePlan, sink)
-  new NoiseSyntax(
-    shared.noisePresent,
-    shared.noiseLevelIndex,
-    shared.noiseTableIndex
-  ).pack(sink)
+  const noisePresent = shared.noisePresent ? 1 : 0
+  sink.write(noisePresent, 1)
+  if (noisePresent !== 0) {
+    sink.write(shared.noiseLevelIndex, 4)
+    sink.write(shared.noiseTableIndex, 4)
+  }
   return sink.bitPosition - start
-}
-
-/**
- * Pack one coding unit with retained coefficient symbols.
- *
- * @param {CodingUnitAllocationTransaction} transaction Selected transaction.
- * @param {SharedState} shared Detached shared coding-unit state.
- * @param {SpectrumSyntaxScratch} scratch Reusable spectrum syntax work.
- * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
- * @returns {number} Exact written bit length.
- */
-export function packCodingUnit(transaction, shared, scratch, sink) {
-  return writeCodingUnit(transaction, shared, scratch, sink)
 }

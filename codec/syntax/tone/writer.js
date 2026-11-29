@@ -1,6 +1,7 @@
 /** ATRAC3plus tone planning, exact pricing, and canonical emission. */
 
 import { packableSymbolBits, writeCanonicalSymbol } from '../entropy.js'
+import { reverseToneBits, upwardToneAdd, upwardToneBits } from './reader.js'
 import {
   TONE_BAND_COUNT_CODE_LENGTHS,
   TONE_SCALE_FACTOR_CODEBOOK_B_CODE_LENGTHS,
@@ -137,80 +138,38 @@ function applyToneRecordOrientation(channelBlocks, count, gate) {
 }
 
 /**
- * Return the wrapped upward distance between two coded tone values.
- *
- * @param {number} previous
- * @returns {number}
- */
-function upwardBits(previous) {
-  if (previous <= 0x1ff) return 10
-  if (previous <= 0x2ff) return 9
-  if (previous <= 0x37f) return 8
-  if (previous <= 0x3bf) return 7
-  if (previous <= 0x3df) return 6
-  if (previous <= 0x3ef) return 5
-  if (previous <= 0x3f7) return 4
-  if (previous <= 0x3fb) return 3
-  if (previous <= 0x3fd) return 2
-  return 1
-}
-
-/**
- * Add a wrapped upward delta in the coded tone-value domain.
- *
- * @param {number} previous
- * @returns {number}
- */
-function upwardAdd(previous) {
-  if (previous <= 0x1ff) return 0
-  if (previous <= 0x2ff) return 0x200
-  if (previous <= 0x37f) return 0x300
-  if (previous <= 0x3bf) return 0x380
-  if (previous <= 0x3df) return 0x3c0
-  if (previous <= 0x3ef) return 0x3e0
-  if (previous <= 0x3f7) return 0x3f0
-  if (previous <= 0x3fb) return 0x3f8
-  if (previous <= 0x3fd) return 0x3fc
-  return 0x3fe
-}
-
-/**
- * Reverse the requested low-order bits for the tone frequency code.
- *
- * @param {number} next
- * @returns {number}
- */
-function reverseBits(next) {
-  if (next <= 1) return 1
-  if (next <= 3) return 2
-  if (next <= 7) return 3
-  if (next <= 0x0f) return 4
-  if (next <= 0x1f) return 5
-  if (next <= 0x3f) return 6
-  if (next <= 0x7f) return 7
-  if (next <= 0xff) return 8
-  if (next <= 0x1ff) return 9
-  return 10
-}
-
-/**
- * Return exact payload bits for one frequency direction.
+ * Measure or emit one band's frequency sequence in forward or reverse order.
  *
  * @param {ToneSynthesisRecord} record Tone synthesis record.
  * @param {boolean} reverse Whether to traverse frequencies in reverse.
+ * @param {BitWriter|BitCounter|null} sink Bit sink, or `null` to measure only.
  * @returns {number} Exact frequency payload width in bits.
  */
-function measureToneFrequencyPayload(record, reverse = false) {
+function emitToneFrequencies(record, reverse, sink) {
   const count = Math.max(recordCount(record), 0)
   if (count <= 0) return 0
   let bits = FREQUENCY_BASE_BITS
   if (!reverse) {
+    if (sink !== null) sink.write(frequency(record, 0), FREQUENCY_BASE_BITS)
     for (let item = 1; item < count; item++) {
-      bits += upwardBits(frequency(record, item - 1) >>> 0)
+      const previous = frequency(record, item - 1) >>> 0
+      const width = upwardToneBits(previous)
+      if (sink !== null) {
+        sink.write(
+          (frequency(record, item) - upwardToneAdd(previous)) >>> 0,
+          width
+        )
+      }
+      bits += width
     }
   } else {
+    if (sink !== null) {
+      sink.write(frequency(record, count - 1), FREQUENCY_BASE_BITS)
+    }
     for (let item = count - 2; item >= 0; item--) {
-      bits += reverseBits(frequency(record, item + 1) >>> 0)
+      const width = reverseToneBits(frequency(record, item + 1) >>> 0)
+      if (sink !== null) sink.write(frequency(record, item), width)
+      bits += width
     }
   }
   return bits
@@ -227,8 +186,8 @@ function measureToneFrequencyPayload(record, reverse = false) {
 function selectFrequencyBits(record, side, band) {
   const count = recordCount(record)
   if (count <= 0) return 0
-  const upward = measureToneFrequencyPayload(record, false)
-  const reverse = measureToneFrequencyPayload(record, true)
+  const upward = emitToneFrequencies(record, false, null)
+  const reverse = emitToneFrequencies(record, true, null)
   const useReverse = count > 1 && reverse < upward
   side.frequencyDirectionFlags[band] = useReverse ? 1 : 0
   return (count > 1 ? 1 : 0) + (useReverse ? reverse : upward)
@@ -301,65 +260,66 @@ export function buildToneItemMap(
 }
 
 /**
- * Compute the exact width of the tone location/count payload.
- *
- * @param {ToneSynthesisRecord} record
- * @returns {number}
- */
-function locationBits(record) {
-  return (
-    2 +
-    (record.gateStartValid !== 0 ? 5 : 0) +
-    (record.gateEndValid !== 0 ? 5 : 0)
-  )
-}
-
-/**
- * Compute the width of tone fields emitted only when a record flag is set.
+ * Measure or emit optional start and end gate locations for every present tone band.
  *
  * @param {ToneSynthesisRecord[]} records
  * @param {ArrayLike<number>} present
  * @param {number} count
- * @param {Function} measure Record field-width function.
+ * @param {BitWriter|BitCounter|null} sink
  * @returns {number}
  */
-function flaggedRecordBits(records, present, count, measure) {
+function emitLocations(records, present, count, sink) {
   let bits = 0
   for (let band = 0; band < count; band++) {
-    if (present[band] !== 0) bits += measure(records[band])
+    if (present[band] === 0) continue
+    const record = records[band]
+    if (sink !== null) sink.write(record.gateStartValid & 1, 1)
+    bits++
+    if (record.gateStartValid !== 0) {
+      if (sink !== null) sink.write(record.gateStartIndex, 5)
+      bits += 5
+    }
+    if (sink !== null) sink.write(record.gateEndValid & 1, 1)
+    bits++
+    if (record.gateEndValid !== 0) {
+      if (sink !== null) sink.write(record.gateEndIndex, 5)
+      bits += 5
+    }
   }
   return bits
 }
 
 /**
- * Compute the width of directly coded tone scale factors.
+ * Measure or emit raw or predictor-relative tone scale factors.
  *
  * @param {ToneSynthesisRecord[]} records
- * @param {ArrayLike<number>} present
- * @param {number} count
- * @returns {number}
- */
-function rawScaleFactorBits(records, present, count) {
-  return flaggedRecordBits(
-    records,
-    present,
-    count,
-    (record) =>
-      Math.max(recordCount(record), 0) * IO_TONE_SYNTAX_SCALE_FACTOR_RAW_BITS
-  )
-}
-
-/**
- * Compute the width of predictor-relative tone scale factors.
- *
- * @param {ToneSynthesisRecord[]} records
- * @param {ToneSynthesisRecord[]} baseRecords
+ * @param {ToneSynthesisRecord[]|null} baseRecords
  * @param {ToneChannelPlan} side
  * @param {number} count
+ * @param {number} mode Scale-factor mode (`0` raw, `2` delta).
+ * @param {BitWriter|BitCounter|null} sink Bit sink, or `null` to measure only.
  * @returns {number}
  */
-function deltaScaleFactorBits(records, baseRecords, side, count) {
+function emitScaleFactors(records, baseRecords, side, count, mode, sink) {
   let bits = 0
+  if (mode === 0) {
+    for (let band = 0; band < count; band++) {
+      if (side.presenceFlags[band] === 0) continue
+      const record = records[band]
+      const itemCount = Math.max(recordCount(record), 0)
+      if (sink !== null) {
+        for (let item = 0; item < itemCount; item++) {
+          sink.write(
+            record.scaleFactorIndices[item],
+            IO_TONE_SYNTAX_SCALE_FACTOR_RAW_BITS
+          )
+        }
+      }
+      bits += itemCount * IO_TONE_SYNTAX_SCALE_FACTOR_RAW_BITS
+    }
+    return bits
+  }
+  if (mode !== 2 || !baseRecords) return bits
   for (let band = 0; band < count; band++) {
     if (side.presenceFlags[band] === 0) continue
     const record = records[band]
@@ -373,19 +333,32 @@ function deltaScaleFactorBits(records, baseRecords, side, count) {
         frequency(record, item),
         base.steps
       )
-      const current = record.scaleFactorIndices[item]
       const baseValue =
         mapped < 0 ? SCALE_FACTOR_DELTA_BASE : base.scaleFactorIndices[mapped]
-      const delta = current - baseValue
+      const delta = record.scaleFactorIndices[item] - baseValue
       const code = delta & 0x1f
-      const symbolBits = packableSymbolBits(
-        TONE_SCALE_FACTOR_CODEBOOK_B_CODE_LENGTHS,
-        code
-      )
-      if (delta < -16 || delta > 15 || symbolBits === null) {
-        return TONE_INVALID_BITS
+      if (sink !== null) {
+        if (
+          delta < -16 ||
+          delta > 15 ||
+          !writeCanonicalSymbol(
+            TONE_SCALE_FACTOR_CODEBOOK_B_CODE_LENGTHS,
+            code,
+            sink
+          )
+        ) {
+          throw new RangeError('ATRAC3plus tone scale-factor delta is invalid')
+        }
+      } else {
+        const symbolBits = packableSymbolBits(
+          TONE_SCALE_FACTOR_CODEBOOK_B_CODE_LENGTHS,
+          code
+        )
+        if (delta < -16 || delta > 15 || symbolBits === null) {
+          return TONE_INVALID_BITS
+        }
+        bits += symbolBits
       }
-      bits += symbolBits
     }
   }
   return bits
@@ -404,42 +377,36 @@ function deltaScaleFactorBits(records, baseRecords, side, count) {
  */
 function planChannel(records, baseRecords, parity, jointFlags, count, side) {
   side.clear()
-  for (let band = 0; band < count; band++) {
-    side.presenceFlags[band] = parity === 0 || jointFlags[band] === 0 ? 1 : 0
-  }
-  const location = flaggedRecordBits(
-    records,
-    side.presenceFlags,
-    count,
-    locationBits
-  )
-  const waveCount = flaggedRecordBits(
-    records,
-    side.presenceFlags,
-    count,
-    () => TONE_COUNT_BITS
-  )
+  let waveCount = 0
   let frequencyBits = 0
+  let phase = 0
   for (let band = 0; band < count; band++) {
-    if (side.presenceFlags[band] !== 0) {
-      frequencyBits += selectFrequencyBits(records[band], side, band)
+    const present = parity === 0 || jointFlags[band] === 0 ? 1 : 0
+    side.presenceFlags[band] = present
+    if (present !== 0) {
+      const record = records[band]
+      waveCount += TONE_COUNT_BITS
+      frequencyBits += selectFrequencyBits(record, side, band)
+      phase += Math.max(recordCount(record), 0) * TONE_PHASE_BITS
     }
   }
-  const rawScale = rawScaleFactorBits(records, side.presenceFlags, count)
+  const location = emitLocations(records, side.presenceFlags, count, null)
+  const rawScale = emitScaleFactors(records, null, side, count, 0, null)
   let scaleBits = rawScale
   if (baseRecords) {
-    const deltaScale = deltaScaleFactorBits(records, baseRecords, side, count)
+    const deltaScale = emitScaleFactors(
+      records,
+      baseRecords,
+      side,
+      count,
+      2,
+      null
+    )
     if (deltaScale < rawScale) {
       side.scaleFactorMode = 2
       scaleBits = deltaScale
     }
   }
-  const phase = flaggedRecordBits(
-    records,
-    side.presenceFlags,
-    count,
-    (record) => Math.max(recordCount(record), 0) * TONE_PHASE_BITS
-  )
   return (
     2 * parity +
     2 * (1 + parity) +
@@ -559,14 +526,7 @@ function packPresence(header, descriptor, enabled, mixed, count, sink) {
  * @param {BitWriter|BitCounter} sink
  */
 function packLocations(records, present, count, sink) {
-  for (let band = 0; band < count; band++) {
-    if (present[band] === 0) continue
-    const record = records[band]
-    sink.write(record.gateStartValid & 1, 1)
-    if (record.gateStartValid !== 0) sink.write(record.gateStartIndex, 5)
-    sink.write(record.gateEndValid & 1, 1)
-    if (record.gateEndValid !== 0) sink.write(record.gateEndIndex, 5)
-  }
+  emitLocations(records, present, count, sink)
 }
 
 /**
@@ -599,25 +559,7 @@ function packFrequencies(records, side, count, sink) {
     const itemCount = Math.max(recordCount(record), 0)
     const reverse = side.frequencyDirectionFlags[band] !== 0
     if (itemCount > 1) sink.write(reverse ? 1 : 0, 1)
-    if (itemCount <= 0) continue
-    if (!reverse) {
-      sink.write(frequency(record, 0), FREQUENCY_BASE_BITS)
-      for (let item = 1; item < itemCount; item++) {
-        const previous = frequency(record, item - 1) >>> 0
-        sink.write(
-          (frequency(record, item) - upwardAdd(previous)) >>> 0,
-          upwardBits(previous)
-        )
-      }
-    } else {
-      sink.write(frequency(record, itemCount - 1), FREQUENCY_BASE_BITS)
-      for (let item = itemCount - 2; item >= 0; item--) {
-        sink.write(
-          frequency(record, item),
-          reverseBits(frequency(record, item + 1) >>> 0)
-        )
-      }
-    }
+    emitToneFrequencies(record, reverse, sink)
   }
 }
 
@@ -631,49 +573,14 @@ function packFrequencies(records, side, count, sink) {
  * @param {BitWriter|BitCounter} sink
  */
 function packScaleFactors(records, baseRecords, side, count, sink) {
-  if (side.scaleFactorMode === 0) {
-    for (let band = 0; band < count; band++) {
-      if (side.presenceFlags[band] === 0) continue
-      const record = records[band]
-      for (let item = 0; item < Math.max(recordCount(record), 0); item++) {
-        sink.write(
-          record.scaleFactorIndices[item],
-          IO_TONE_SYNTAX_SCALE_FACTOR_RAW_BITS
-        )
-      }
-    }
-    return
-  }
-  if (side.scaleFactorMode !== 2 || !baseRecords) return
-  for (let band = 0; band < count; band++) {
-    if (side.presenceFlags[band] === 0) continue
-    const record = records[band]
-    const base = baseRecords[band]
-    const itemCount = Math.max(recordCount(record), 0)
-    const baseCount = Math.max(recordCount(base), 0)
-    for (let item = 0; item < itemCount; item++) {
-      const mapped = mappedToneItemIndex(
-        item,
-        baseCount,
-        frequency(record, item),
-        base.steps
-      )
-      const baseValue =
-        mapped < 0 ? SCALE_FACTOR_DELTA_BASE : base.scaleFactorIndices[mapped]
-      const delta = record.scaleFactorIndices[item] - baseValue
-      if (
-        delta < -16 ||
-        delta > 15 ||
-        !writeCanonicalSymbol(
-          TONE_SCALE_FACTOR_CODEBOOK_B_CODE_LENGTHS,
-          delta & 0x1f,
-          sink
-        )
-      ) {
-        throw new RangeError('ATRAC3plus tone scale-factor delta is invalid')
-      }
-    }
-  }
+  emitScaleFactors(
+    records,
+    baseRecords,
+    side,
+    count,
+    side.scaleFactorMode,
+    sink
+  )
 }
 
 /**

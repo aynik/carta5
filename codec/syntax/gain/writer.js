@@ -1,6 +1,6 @@
 /** ATRAC3plus gain syntax capture, exact pricing, and mode selection. */
 
-import { packableSymbolBits, writeCanonicalSymbol } from '../entropy.js'
+import { packableSymbolBits, writeCanonicalSymbolOrThrow } from '../entropy.js'
 import {
   GAIN_POINT_COUNT_CODEBOOK_A_CODE_LENGTHS,
   GAIN_POINT_COUNT_CODEBOOK_B_CODE_LENGTHS,
@@ -25,55 +25,74 @@ import {
 } from '../../state/gain/coding.js'
 
 /**
- * Translate an unavailable entropy symbol to the shared forbidden-cost sentinel.
+ * Measure or emit one canonical gain symbol.
  *
- * @param {number} bits
+ * @param {Uint8Array} table
+ * @param {number} symbol
+ * @param {BitWriter|BitCounter|null} sink
+ * @param {string} field
  * @returns {number}
  */
-function forbiddenIfNull(bits) {
+function emitGainCanonical(table, symbol, sink, field) {
+  if (sink !== null) {
+    writeCanonicalSymbolOrThrow(
+      table,
+      symbol,
+      sink,
+      `ATRAC3plus gain ${field} symbol is not packable`
+    )
+    return 0
+  }
+  const bits = packableSymbolBits(table, symbol)
   return bits === null ? GAIN_MODE_FORBIDDEN_BITS : bits
 }
 
 /**
- * Return the Huffman width of one gain point-count symbol or the forbidden sentinel.
+ * Measure or emit one gain point-count symbol from the absolute or delta codebook.
  *
- * @param {number} delta
+ * @param {boolean} delta
  * @param {number} symbol
+ * @param {BitWriter|BitCounter|null} sink
  * @returns {number}
  */
-function pointCountSymbolBits(delta, symbol) {
-  return forbiddenIfNull(
-    packableSymbolBits(
-      delta
-        ? GAIN_POINT_COUNT_CODEBOOK_B_CODE_LENGTHS
-        : GAIN_POINT_COUNT_CODEBOOK_A_CODE_LENGTHS,
-      symbol
-    )
+function emitPointCountSymbol(delta, symbol, sink) {
+  return emitGainCanonical(
+    delta
+      ? GAIN_POINT_COUNT_CODEBOOK_B_CODE_LENGTHS
+      : GAIN_POINT_COUNT_CODEBOOK_A_CODE_LENGTHS,
+    symbol,
+    sink,
+    'point-count'
   )
 }
 
 /**
- * Return the Huffman width of one gain-level symbol or the forbidden sentinel.
+ * Measure or emit one gain-level symbol from the selected canonical codebook.
  *
  * @param {number} codebook
  * @param {number} symbol
+ * @param {BitWriter|BitCounter|null} sink
  * @returns {number}
  */
-function levelSymbolBits(codebook, symbol) {
-  const table = LEVEL_CODE_LENGTHS[codebook]
-  return forbiddenIfNull(packableSymbolBits(table, symbol))
+function emitLevelSymbol(codebook, symbol, sink) {
+  return emitGainCanonical(LEVEL_CODE_LENGTHS[codebook], symbol, sink, 'level')
 }
 
 /**
- * Return the Huffman width of one gain-location symbol or the forbidden sentinel.
+ * Measure or emit one gain-location symbol from the selected attack/release codebook.
  *
  * @param {number} codebook
  * @param {number} symbol
+ * @param {BitWriter|BitCounter|null} sink
  * @returns {number}
  */
-function locationSymbolBits(codebook, symbol) {
-  const table = LOCATION_CODE_LENGTHS[codebook]
-  return forbiddenIfNull(packableSymbolBits(table, symbol))
+function emitLocationSymbol(codebook, symbol, sink) {
+  return emitGainCanonical(
+    LOCATION_CODE_LENGTHS[codebook],
+    symbol,
+    sink,
+    'location'
+  )
 }
 
 /**
@@ -265,60 +284,88 @@ function recordsHaveEqualLocationPrefixes(channel, base) {
 }
 
 /**
- * Measure one point-count mode exactly while populating its fixed-width or predictor-local fields.
+ * Measure or emit one point-count mode, populating fixed-width header fields during measurement.
  *
  * @param {GainCodingChannel} channel
  * @param {GainCodingChannel|null} base
  * @param {number} role
  * @param {number} mode
  * @param {number} coreMode
+ * @param {BitWriter|BitCounter|null} sink
  * @returns {number}
  */
-function measurePointCountCandidate(channel, base, role, mode, coreMode) {
+function emitPointCounts(channel, base, role, mode, coreMode, sink) {
   const syntax = channel.syntax
-  syntax.countWidth = 0
-  syntax.countBase = 0
   const count = syntax.transmittedCount
+  if (sink === null) {
+    syntax.countWidth = 0
+    syntax.countBase = 0
+  }
 
-  if (mode === 0) return count * 3
+  if (mode === 0) {
+    if (sink !== null) {
+      for (let record = 0; record < count; record++) {
+        sink.write(channel.records[record].entries, 3)
+      }
+    }
+    return count * 3
+  }
   if (mode === 1) {
     let bits = 0
     for (let record = 0; record < count; record++) {
       bits = addMeasuredBits(
         bits,
-        pointCountSymbolBits(false, channel.records[record].entries)
+        emitPointCountSymbol(false, channel.records[record].entries, sink)
       )
     }
     return bits
   }
   if (role === GAIN_ROLE.PRIMARY && mode === 2) {
-    if (coreMode > 0x1b) return GAIN_MODE_FORBIDDEN_BITS
+    if (sink === null && coreMode > 0x1b) return GAIN_MODE_FORBIDDEN_BITS
     let bits = 0
     for (let record = 0; record < count; record++) {
       const current = channel.records[record].entries
       const symbol =
         record === 0
           ? current
-          : moduloDelta(current, channel.records[record - 1].entries, 7)
-      bits = addMeasuredBits(bits, pointCountSymbolBits(record !== 0, symbol))
+          : moduloDelta(
+              current,
+              channel.records[record - 1].entries,
+              GAIN_POINT_COUNT_MAXIMUM
+            )
+      bits = addMeasuredBits(
+        bits,
+        emitPointCountSymbol(record !== 0, symbol, sink)
+      )
     }
     return bits
   }
   if (role === GAIN_ROLE.PRIMARY && mode === 3) {
-    if (coreMode > 0x1b || coreMode === 0x0f) {
-      return GAIN_MODE_FORBIDDEN_BITS
+    if (sink === null) {
+      if (coreMode > 0x1b || coreMode === 0x0f) {
+        return GAIN_MODE_FORBIDDEN_BITS
+      }
+      let minimum = 7
+      let maximum = 0
+      for (let record = 0; record < count; record++) {
+        minimum = Math.min(minimum, channel.records[record].entries)
+        maximum = Math.max(maximum, channel.records[record].entries)
+      }
+      const width = bitWidth(Math.max(0, maximum - minimum))
+      if (width > 3) return GAIN_MODE_FORBIDDEN_BITS
+      syntax.countWidth = width
+      syntax.countBase = minimum
+      return 2 + 3 + width * count
     }
-    let minimum = 7
-    let maximum = 0
+    sink.write(syntax.countWidth, 2)
+    sink.write(syntax.countBase, 3)
     for (let record = 0; record < count; record++) {
-      minimum = Math.min(minimum, channel.records[record].entries)
-      maximum = Math.max(maximum, channel.records[record].entries)
+      sink.write(
+        channel.records[record].entries - syntax.countBase,
+        syntax.countWidth
+      )
     }
-    const width = bitWidth(Math.max(0, maximum - minimum))
-    if (width > 3) return GAIN_MODE_FORBIDDEN_BITS
-    syntax.countWidth = width
-    syntax.countBase = minimum
-    return 2 + 3 + width * count
+    return 0
   }
   if (role === GAIN_ROLE.SECONDARY && mode === 2) {
     if (!base) return GAIN_MODE_FORBIDDEN_BITS
@@ -326,19 +373,21 @@ function measurePointCountCandidate(channel, base, role, mode, coreMode) {
     for (let record = 0; record < count; record++) {
       bits = addMeasuredBits(
         bits,
-        pointCountSymbolBits(
+        emitPointCountSymbol(
           true,
           moduloDelta(
             channel.records[record].entries,
             base.records[record].entries,
             GAIN_POINT_COUNT_MAXIMUM
-          )
+          ),
+          sink
         )
       )
     }
     return bits
   }
   if (role === GAIN_ROLE.SECONDARY && mode === 3) {
+    if (sink !== null) return 0
     return base && recordsHaveEqualCounts(channel, base)
       ? 0
       : GAIN_MODE_FORBIDDEN_BITS
@@ -347,12 +396,13 @@ function measurePointCountCandidate(channel, base, role, mode, coreMode) {
 }
 
 /**
- * Measure one record's absolute first level and wrapped intra-record level deltas.
+ * Measure or emit one record's absolute first level and wrapped intra-record level deltas.
  *
  * @param {object} record
+ * @param {BitWriter|BitCounter|null} sink
  * @returns {number}
  */
-function measureIntraRecordLevels(record) {
+function emitIntraRecordLevels(record, sink) {
   let bits = 0
   for (let entry = 0; entry < record.entries; entry++) {
     const symbol =
@@ -363,30 +413,42 @@ function measureIntraRecordLevels(record) {
             record.levels[entry - 1],
             GAIN_LEVEL_MAX
           )
-    bits = addMeasuredBits(bits, levelSymbolBits(entry === 0 ? 0 : 1, symbol))
+    bits = addMeasuredBits(
+      bits,
+      emitLevelSymbol(entry === 0 ? 0 : 1, symbol, sink)
+    )
   }
   return bits
 }
 
 /**
- * Measure one gain-level mode exactly while populating its flags or fixed-width fields.
+ * Measure or emit one gain-level mode, populating flags or fixed-width fields during measurement.
  *
  * @param {GainCodingChannel} channel
  * @param {GainCodingChannel|null} base
  * @param {number} role
  * @param {number} mode
+ * @param {BitWriter|BitCounter|null} sink
  * @returns {number}
  */
-function measureLevelCandidate(channel, base, role, mode) {
+function emitLevels(channel, base, role, mode, sink) {
   const syntax = channel.syntax
-  syntax.levelWidth = 0
-  syntax.levelBase = 0
   const count = syntax.transmittedCount
+  if (sink === null) {
+    syntax.levelWidth = 0
+    syntax.levelBase = 0
+  }
 
   if (mode === 0) {
     let entries = 0
     for (let record = 0; record < count; record++) {
-      entries += channel.records[record].entries
+      const current = channel.records[record]
+      if (sink !== null) {
+        for (let entry = 0; entry < current.entries; entry++) {
+          sink.write(current.levels[entry], 4)
+        }
+      }
+      entries += current.entries
     }
     return entries * 4
   }
@@ -395,26 +457,27 @@ function measureLevelCandidate(channel, base, role, mode) {
     for (let record = 0; record < count; record++) {
       bits = addMeasuredBits(
         bits,
-        measureIntraRecordLevels(channel.records[record])
+        emitIntraRecordLevels(channel.records[record], sink)
       )
     }
     return bits
   }
   if (role === GAIN_ROLE.PRIMARY && mode === 2) {
-    let bits = measureIntraRecordLevels(channel.records[0])
+    let bits = count > 0 ? emitIntraRecordLevels(channel.records[0], sink) : 0
     for (let record = 1; record < count; record++) {
       const current = channel.records[record]
       const previous = channel.records[record - 1]
       for (let entry = 0; entry < current.entries; entry++) {
         bits = addMeasuredBits(
           bits,
-          levelSymbolBits(
+          emitLevelSymbol(
             2,
             moduloDelta(
               current.levels[entry],
               gainRecordLevelOrDefault(previous, entry),
               GAIN_LEVEL_MAX
-            )
+            ),
+            sink
           )
         )
       }
@@ -422,22 +485,33 @@ function measureLevelCandidate(channel, base, role, mode) {
     return bits
   }
   if (role === GAIN_ROLE.PRIMARY && mode === 3) {
-    let minimum = 15
-    let maximum = 0
-    let entries = 0
+    if (sink === null) {
+      let minimum = 15
+      let maximum = 0
+      let entries = 0
+      for (let record = 0; record < count; record++) {
+        const current = channel.records[record]
+        for (let entry = 0; entry < current.entries; entry++) {
+          minimum = Math.min(minimum, current.levels[entry])
+          maximum = Math.max(maximum, current.levels[entry])
+          entries++
+        }
+      }
+      const width = bitWidth(Math.max(0, maximum - minimum))
+      if (width > 3) return GAIN_MODE_FORBIDDEN_BITS
+      syntax.levelWidth = width
+      syntax.levelBase = minimum
+      return 2 + 4 + width * entries
+    }
+    sink.write(syntax.levelWidth, 2)
+    sink.write(syntax.levelBase, 4)
     for (let record = 0; record < count; record++) {
       const current = channel.records[record]
       for (let entry = 0; entry < current.entries; entry++) {
-        minimum = Math.min(minimum, current.levels[entry])
-        maximum = Math.max(maximum, current.levels[entry])
-        entries++
+        sink.write(current.levels[entry] - syntax.levelBase, syntax.levelWidth)
       }
     }
-    const width = bitWidth(Math.max(0, maximum - minimum))
-    if (width > 3) return GAIN_MODE_FORBIDDEN_BITS
-    syntax.levelWidth = width
-    syntax.levelBase = minimum
-    return 2 + 4 + width * entries
+    return 0
   }
   if (role === GAIN_ROLE.SECONDARY && mode === 1) {
     if (!base) return GAIN_MODE_FORBIDDEN_BITS
@@ -448,13 +522,14 @@ function measureLevelCandidate(channel, base, role, mode) {
       for (let entry = 0; entry < current.entries; entry++) {
         bits = addMeasuredBits(
           bits,
-          levelSymbolBits(
+          emitLevelSymbol(
             3,
             moduloDelta(
               current.levels[entry],
               gainRecordLevelOrDefault(primary, entry),
               GAIN_LEVEL_MAX
-            )
+            ),
+            sink
           )
         )
       }
@@ -463,26 +538,33 @@ function measureLevelCandidate(channel, base, role, mode) {
   }
   if (role === GAIN_ROLE.SECONDARY && mode === 2) {
     if (!base) return GAIN_MODE_FORBIDDEN_BITS
-    syntax.levelFlags.fill(0)
+    if (sink === null) syntax.levelFlags.fill(0)
     let bits = 0
     for (let record = 0; record < count; record++) {
       const current = channel.records[record]
-      const flag =
-        current.entries === 0
-          ? 0
-          : recordLevelsEqualToBase(current, base.records[record])
+      let flag
+      if (sink === null) {
+        flag =
+          current.entries === 0
             ? 0
-            : 1
-      syntax.levelFlags[record] = flag
+            : recordLevelsEqualToBase(current, base.records[record])
+              ? 0
+              : 1
+        syntax.levelFlags[record] = flag
+      } else {
+        flag = syntax.levelFlags[record] & 1
+      }
       if (current.entries === 0) continue
+      if (sink !== null) sink.write(flag, 1)
       bits++
       if (flag !== 0) {
-        bits = addMeasuredBits(bits, measureIntraRecordLevels(current))
+        bits = addMeasuredBits(bits, emitIntraRecordLevels(current, sink))
       }
     }
     return bits
   }
   if (role === GAIN_ROLE.SECONDARY && mode === 3) {
+    if (sink !== null) return 0
     return base && recordsHaveEqualLevels(channel, base)
       ? 0
       : GAIN_MODE_FORBIDDEN_BITS
@@ -504,8 +586,8 @@ function isRelease(record, entry) {
 /**
  * Choose the gain-location codebook that matches attack or release direction.
  *
- * @param {number} aFamily
- * @param {number} release
+ * @param {boolean} aFamily
+ * @param {boolean} release
  * @returns {number}
  */
 function releaseCodebook(aFamily, release) {
@@ -516,49 +598,77 @@ function releaseCodebook(aFamily, release) {
 }
 
 /**
- * Compute the exact cost of ascending gain-location deltas for one record.
+ * Compute the exact bit width of ascending gain-location deltas for one predecessor.
  *
  * @param {number} previous
  * @returns {number}
  */
 function ascendingLocationBits(previous) {
-  if (previous <= 0x0e) return 5
-  if (previous <= 0x16) return 4
-  if (previous <= 0x1a) return 3
-  if (previous <= 0x1c) return 2
-  if (previous === 0x1d) return 1
-  return 0
+  if (previous >= 0x1e) return 0
+  const span = 0x1e - previous
+  let bits = 1
+  while (bits < 5 && span >= 1 << bits) bits++
+  return bits
 }
 
 /**
- * Measure a strictly ascending location sequence using predecessor-dependent field widths.
+ * Convert a gain location to its wrapped ascending-delta symbol.
  *
- * @param {object} record
- * @param {number} [startEntry]
+ * @param {number} previous
+ * @param {number} current
  * @returns {number}
  */
-function measureAscendingRecordLocations(record, startEntry = 0) {
+function ascendingLocationSymbol(previous, current) {
+  return previous <= 0x0e ? current : current - previous - 1
+}
+
+/**
+ * Measure or emit a strictly ascending location sequence using predecessor-dependent widths.
+ *
+ * @param {object} record
+ * @param {number} startEntry
+ * @param {BitWriter|BitCounter|null} sink
+ * @returns {number}
+ */
+function emitAscendingRecordLocations(record, startEntry, sink) {
   let bits = 0
   for (let entry = startEntry; entry < record.entries; entry++) {
-    bits += entry === 0 ? 5 : ascendingLocationBits(record.locations[entry - 1])
+    if (entry === 0) {
+      if (sink !== null) sink.write(record.locations[entry], 5)
+      bits += 5
+    } else {
+      const previous = record.locations[entry - 1]
+      const width = ascendingLocationBits(previous)
+      if (sink !== null) {
+        sink.write(
+          ascendingLocationSymbol(previous, record.locations[entry]),
+          width
+        )
+      }
+      bits += width
+    }
   }
   return bits
 }
 
 /**
- * Measure one A-family location sequence with attack/release-dependent canonical codebooks.
+ * Measure or emit one A-family location sequence with attack/release-dependent codebooks.
  *
  * @param {object} record
+ * @param {BitWriter|BitCounter|null} sink
  * @returns {number}
  */
-function measureAIncrementRecordLocations(record) {
-  let bits = record.entries === 0 ? 0 : 5
+function emitAIncrementRecordLocations(record, sink) {
+  if (record.entries === 0) return 0
+  if (sink !== null) sink.write(record.locations[0], 5)
+  let bits = 5
   for (let entry = 1; entry < record.entries; entry++) {
     bits = addMeasuredBits(
       bits,
-      locationSymbolBits(
+      emitLocationSymbol(
         releaseCodebook(true, isRelease(record, entry)),
-        record.locations[entry] - record.locations[entry - 1]
+        record.locations[entry] - record.locations[entry - 1],
+        sink
       )
     )
   }
@@ -566,14 +676,16 @@ function measureAIncrementRecordLocations(record) {
 }
 
 /**
- * Measure primary-channel locations predicted from the preceding gain record.
+ * Measure or emit primary-channel locations predicted from the preceding gain record.
  *
  * @param {GainCodingChannel} channel
+ * @param {BitWriter|BitCounter|null} sink
  * @returns {number}
  */
-function measurePrimaryPreviousLocations(channel) {
+function emitPrimaryPreviousLocations(channel, sink) {
   const count = channel.syntax.transmittedCount
-  let bits = measureAscendingRecordLocations(channel.records[0])
+  let bits =
+    count > 0 ? emitAscendingRecordLocations(channel.records[0], 0, sink) : 0
   for (let record = 1; record < count; record++) {
     const current = channel.records[record]
     const previous = channel.records[record - 1]
@@ -601,7 +713,7 @@ function measurePrimaryPreviousLocations(channel) {
           GAIN_LOCATION_MAX
         )
       }
-      bits = addMeasuredBits(bits, locationSymbolBits(codebook, symbol))
+      bits = addMeasuredBits(bits, emitLocationSymbol(codebook, symbol, sink))
     }
   }
   return bits
@@ -643,13 +755,14 @@ function prepareLocationRawSpan(channel) {
 }
 
 /**
- * Measure secondary locations as deltas from matching primary-channel points where available.
+ * Measure or emit secondary locations as deltas from matching primary-channel points.
  *
  * @param {GainCodingChannel} channel
  * @param {GainCodingChannel} base
+ * @param {BitWriter|BitCounter|null} sink
  * @returns {number}
  */
-function measureSecondaryBaseDeltaLocations(channel, base) {
+function emitSecondaryBaseDeltaLocations(channel, base, sink) {
   let bits = 0
   for (let record = 0; record < channel.syntax.transmittedCount; record++) {
     const current = channel.records[record]
@@ -666,14 +779,24 @@ function measureSecondaryBaseDeltaLocations(channel, base) {
             : current.locations[entry]
         bits = addMeasuredBits(
           bits,
-          locationSymbolBits(LOCATION_CODEBOOK.C_ATTACK, symbol)
+          emitLocationSymbol(LOCATION_CODEBOOK.C_ATTACK, symbol, sink)
         )
         continue
       }
       if (isRelease(current, entry) && entry < primary.entries) {
+        const changed = current.locations[entry] !== primary.locations[entry]
+        if (sink !== null) sink.write(changed ? 1 : 0, 1)
         bits++
-        if (current.locations[entry] !== primary.locations[entry]) {
-          bits += ascendingLocationBits(current.locations[entry - 1])
+        if (changed) {
+          const previous = current.locations[entry - 1]
+          const width = ascendingLocationBits(previous)
+          if (sink !== null) {
+            sink.write(
+              ascendingLocationSymbol(previous, current.locations[entry]),
+              width
+            )
+          }
+          bits += width
         }
         continue
       }
@@ -688,148 +811,139 @@ function measureSecondaryBaseDeltaLocations(channel, base) {
             GAIN_LOCATION_MAX
           )
         : current.locations[entry] - current.locations[entry - 1]
-      bits = addMeasuredBits(bits, locationSymbolBits(codebook, symbol))
+      bits = addMeasuredBits(bits, emitLocationSymbol(codebook, symbol, sink))
     }
   }
   return bits
 }
 
 /**
- * Choose per secondary record between copying primary locations and emitting a complete A-family recode.
+ * Measure or emit each secondary record as a primary copy or complete A-family recode.
  *
  * @param {GainCodingChannel} channel
  * @param {GainCodingChannel} base
+ * @param {BitWriter|BitCounter|null} sink
  * @returns {number}
  */
-function measureSecondaryRecodeLocations(channel, base) {
+function emitSecondaryRecodeLocations(channel, base, sink) {
   const syntax = channel.syntax
-  syntax.locationFlags.fill(0)
+  if (sink === null) syntax.locationFlags.fill(0)
   let bits = 0
   for (let record = 0; record < syntax.transmittedCount; record++) {
     const current = channel.records[record]
     const primary = base.records[record]
-    const flag =
-      current.entries === 0
-        ? 1
-        : recordLocationsEqualToBase(current, primary)
-          ? 0
-          : 1
-    syntax.locationFlags[record] = flag
+    let flag
+    if (sink === null) {
+      flag =
+        current.entries === 0
+          ? 1
+          : recordLocationsEqualToBase(current, primary)
+            ? 0
+            : 1
+      syntax.locationFlags[record] = flag
+    } else {
+      flag = syntax.locationFlags[record] & 1
+    }
     if (current.entries === 0) continue
     if (current.entries <= primary.entries) {
+      if (sink !== null) sink.write(flag, 1)
       bits++
       if (flag === 0) continue
     }
-    bits = addMeasuredBits(bits, measureAIncrementRecordLocations(current))
+    bits = addMeasuredBits(bits, emitAIncrementRecordLocations(current, sink))
   }
   return bits
 }
 
 /**
- * Require the primary-covered prefix to match, then measure only the secondary record's remaining locations.
- *
- * @param {GainCodingChannel} channel
- * @param {GainCodingChannel} base
- * @returns {number}
- */
-function measureSecondaryCopyPrefixLocations(channel, base) {
-  if (!recordsHaveEqualLocationPrefixes(channel, base)) {
-    return GAIN_MODE_FORBIDDEN_BITS
-  }
-  let bits = 0
-  for (let record = 0; record < channel.syntax.transmittedCount; record++) {
-    const current = channel.records[record]
-    const primary = base.records[record]
-    bits += measureAscendingRecordLocations(
-      current,
-      Math.min(current.entries, primary.entries)
-    )
-  }
-  return bits
-}
-
-/**
- * Measure one location mode exactly while populating its raw span, recode, or copy flags.
+ * Measure or emit one location mode, populating raw span or recode flags during measurement.
  *
  * @param {GainCodingChannel} channel
  * @param {GainCodingChannel|null} base
  * @param {number} role
  * @param {number} mode
  * @param {number} coreMode
+ * @param {BitWriter|BitCounter|null} sink
  * @returns {number}
  */
-function measureLocationCandidate(channel, base, role, mode, coreMode) {
+function emitLocations(channel, base, role, mode, coreMode, sink) {
   const syntax = channel.syntax
-  syntax.locationWidth = 0
-  syntax.locationBase = 0
   const count = syntax.transmittedCount
+  if (sink === null) {
+    syntax.locationWidth = 0
+    syntax.locationBase = 0
+  }
 
   if (mode === 0) {
     let bits = 0
     for (let record = 0; record < count; record++) {
-      bits += measureAscendingRecordLocations(channel.records[record])
+      bits += emitAscendingRecordLocations(channel.records[record], 0, sink)
     }
     return bits
   }
   if (role === GAIN_ROLE.PRIMARY && mode === 1) {
-    if (coreMode === 0x1d) return GAIN_MODE_FORBIDDEN_BITS
+    if (sink === null && coreMode === 0x1d) return GAIN_MODE_FORBIDDEN_BITS
     let bits = 0
     for (let record = 0; record < count; record++) {
       bits = addMeasuredBits(
         bits,
-        measureAIncrementRecordLocations(channel.records[record])
+        emitAIncrementRecordLocations(channel.records[record], sink)
       )
     }
     return bits
   }
   if (role === GAIN_ROLE.PRIMARY && mode === 2) {
-    return measurePrimaryPreviousLocations(channel)
+    return emitPrimaryPreviousLocations(channel, sink)
   }
   if (role === GAIN_ROLE.PRIMARY && mode === 3) {
-    if (coreMode === 0x0f) return GAIN_MODE_FORBIDDEN_BITS
-    const entries = prepareLocationRawSpan(channel)
-    return entries < 0
-      ? GAIN_MODE_FORBIDDEN_BITS
-      : 2 + 5 + syntax.locationWidth * entries
+    if (sink === null) {
+      if (coreMode === 0x0f) return GAIN_MODE_FORBIDDEN_BITS
+      const entries = prepareLocationRawSpan(channel)
+      return entries < 0
+        ? GAIN_MODE_FORBIDDEN_BITS
+        : 2 + 5 + syntax.locationWidth * entries
+    }
+    sink.write(syntax.locationWidth - 1, 2)
+    sink.write(syntax.locationBase, 5)
+    for (let record = 0; record < count; record++) {
+      const current = channel.records[record]
+      for (let entry = 0; entry < current.entries; entry++) {
+        sink.write(
+          current.locations[entry] - syntax.locationBase - entry,
+          syntax.locationWidth
+        )
+      }
+    }
+    return 0
   }
   if (role === GAIN_ROLE.SECONDARY && mode === 1) {
-    if ((coreMode !== 0x13 && coreMode !== 0x17) || !base) {
+    if (sink === null && ((coreMode !== 0x13 && coreMode !== 0x17) || !base)) {
       return GAIN_MODE_FORBIDDEN_BITS
     }
-    return measureSecondaryBaseDeltaLocations(channel, base)
+    return emitSecondaryBaseDeltaLocations(channel, base, sink)
   }
   if (role === GAIN_ROLE.SECONDARY && mode === 2) {
-    return base
-      ? measureSecondaryRecodeLocations(channel, base)
-      : GAIN_MODE_FORBIDDEN_BITS
+    if (!base) return GAIN_MODE_FORBIDDEN_BITS
+    return emitSecondaryRecodeLocations(channel, base, sink)
   }
   if (role === GAIN_ROLE.SECONDARY && mode === 3) {
-    return base
-      ? measureSecondaryCopyPrefixLocations(channel, base)
-      : GAIN_MODE_FORBIDDEN_BITS
+    if (!base) return GAIN_MODE_FORBIDDEN_BITS
+    if (sink === null && !recordsHaveEqualLocationPrefixes(channel, base)) {
+      return GAIN_MODE_FORBIDDEN_BITS
+    }
+    let bits = 0
+    for (let record = 0; record < count; record++) {
+      const current = channel.records[record]
+      const primary = base.records[record]
+      bits += emitAscendingRecordLocations(
+        current,
+        Math.min(current.entries, primary.entries),
+        sink
+      )
+    }
+    return bits
   }
   return GAIN_MODE_FORBIDDEN_BITS
-}
-
-/**
- * Choose the cheapest legal syntax mode for one gain field plane.
- *
- * @param {Function} measureCandidate Exact cost function for one mode.
- * @param {Function} setMode Publishes the selected mode.
- * @returns {number}
- */
-function selectPlaneMode(measureCandidate, setMode) {
-  let selectedMode = 0
-  let selectedBits = GAIN_MODE_FORBIDDEN_BITS
-  for (let mode = 0; mode < 4; mode++) {
-    const bits = measureCandidate(mode)
-    if (bits < selectedBits) {
-      selectedMode = mode
-      selectedBits = bits
-    }
-  }
-  setMode(selectedMode)
-  return selectedBits
 }
 
 /**
@@ -842,25 +956,47 @@ function selectPlaneMode(measureCandidate, setMode) {
  */
 function selectChannelModes(channel, base, coreMode) {
   const role = channelRole(channel.channelOrdinal)
-  const pointCount = selectPlaneMode(
-    (mode) => measurePointCountCandidate(channel, base, role, mode, coreMode),
-    (mode) => {
-      channel.syntax.pointCountMode = mode
+  let pointMode = 0
+  let pointBits = GAIN_MODE_FORBIDDEN_BITS
+  let levelMode = 0
+  let levelBits = GAIN_MODE_FORBIDDEN_BITS
+  let locationMode = 0
+  let locationBits = GAIN_MODE_FORBIDDEN_BITS
+  for (let mode = 0; mode < 4; mode++) {
+    const candidatePoint = emitPointCounts(
+      channel,
+      base,
+      role,
+      mode,
+      coreMode,
+      null
+    )
+    if (candidatePoint < pointBits) {
+      pointMode = mode
+      pointBits = candidatePoint
     }
-  )
-  const level = selectPlaneMode(
-    (mode) => measureLevelCandidate(channel, base, role, mode),
-    (mode) => {
-      channel.syntax.levelMode = mode
+    const candidateLevel = emitLevels(channel, base, role, mode, null)
+    if (candidateLevel < levelBits) {
+      levelMode = mode
+      levelBits = candidateLevel
     }
-  )
-  const location = selectPlaneMode(
-    (mode) => measureLocationCandidate(channel, base, role, mode, coreMode),
-    (mode) => {
-      channel.syntax.locationMode = mode
+    const candidateLocation = emitLocations(
+      channel,
+      base,
+      role,
+      mode,
+      coreMode,
+      null
+    )
+    if (candidateLocation < locationBits) {
+      locationMode = mode
+      locationBits = candidateLocation
     }
-  )
-  return addMeasuredBits(addMeasuredBits(pointCount, level), location)
+  }
+  channel.syntax.pointCountMode = pointMode
+  channel.syntax.levelMode = levelMode
+  channel.syntax.locationMode = locationMode
+  return addMeasuredBits(addMeasuredBits(pointBits, levelBits), locationBits)
 }
 
 /**
@@ -961,28 +1097,30 @@ export function selectGainSyntax(sources, recordCount, coreMode, destination) {
 function applyFixedChannelModes(channel, base, channelIndex, coreMode, modes) {
   const role = channelRole(channel.channelOrdinal)
   const pointMode = modes.pointCount[channelIndex]
-  const pointBits = measurePointCountCandidate(
+  const pointBits = emitPointCounts(
     channel,
     base,
     role,
     pointMode,
-    coreMode
+    coreMode,
+    null
   )
   if (pointBits >= GAIN_MODE_FORBIDDEN_BITS) return null
   channel.syntax.pointCountMode = pointMode
 
   const levelMode = modes.level[channelIndex]
-  const levelBits = measureLevelCandidate(channel, base, role, levelMode)
+  const levelBits = emitLevels(channel, base, role, levelMode, null)
   if (levelBits >= GAIN_MODE_FORBIDDEN_BITS) return null
   channel.syntax.levelMode = levelMode
 
   const locationMode = modes.location[channelIndex]
-  const locationBits = measureLocationCandidate(
+  const locationBits = emitLocations(
     channel,
     base,
     role,
     locationMode,
-    coreMode
+    coreMode,
+    null
   )
   if (locationBits >= GAIN_MODE_FORBIDDEN_BITS) return null
   channel.syntax.locationMode = locationMode
@@ -1034,438 +1172,6 @@ export function measureGainSyntaxBitsWithModes(
 }
 
 /**
- * Emit one canonical gain symbol and identify the rejected field when its codebook forbids the value.
- *
- * @param {ArrayLike<number>} table
- * @param {number} symbol
- * @param {BitWriter|BitCounter} sink
- * @param {string} field
- */
-function writeGainCanonical(table, symbol, sink, field) {
-  if (!writeCanonicalSymbol(table, symbol, sink)) {
-    throw new RangeError(`ATRAC3plus gain ${field} symbol is not packable`)
-  }
-}
-
-/**
- * Emit one gain point-count symbol from the absolute or delta codebook family.
- *
- * @param {number} delta
- * @param {number} symbol
- * @param {BitWriter|BitCounter} sink
- */
-function packPointCountSymbol(delta, symbol, sink) {
-  writeGainCanonical(
-    delta
-      ? GAIN_POINT_COUNT_CODEBOOK_B_CODE_LENGTHS
-      : GAIN_POINT_COUNT_CODEBOOK_A_CODE_LENGTHS,
-    symbol,
-    sink,
-    'point-count'
-  )
-}
-
-/**
- * Emit one gain-level symbol from the selected canonical codebook.
- *
- * @param {number} codebook
- * @param {number} symbol
- * @param {BitWriter|BitCounter} sink
- */
-function packLevelSymbol(codebook, symbol, sink) {
-  writeGainCanonical(LEVEL_CODE_LENGTHS[codebook], symbol, sink, 'level')
-}
-
-/**
- * Emit one gain-location symbol from the selected attack/release codebook.
- *
- * @param {number} codebook
- * @param {number} symbol
- * @param {BitWriter|BitCounter} sink
- */
-function packLocationSymbol(codebook, symbol, sink) {
-  writeGainCanonical(LOCATION_CODE_LENGTHS[codebook], symbol, sink, 'location')
-}
-
-/**
- * Emit point counts using the planned literal, intra-frame, fixed-width, or stereo predictor.
- *
- * @param {GainCodingChannel} channel
- * @param {GainCodingChannel|null} base
- * @param {BitWriter|BitCounter} sink
- */
-function packPointCounts(channel, base, sink) {
-  const syntax = channel.syntax
-  const count = syntax.transmittedCount
-  const role = channelRole(channel.channelOrdinal)
-  const mode = syntax.pointCountMode & 3
-  if (mode === 0) {
-    for (let record = 0; record < count; record++) {
-      sink.write(channel.records[record].entries, 3)
-    }
-  } else if (mode === 1) {
-    for (let record = 0; record < count; record++) {
-      packPointCountSymbol(false, channel.records[record].entries, sink)
-    }
-  } else if (role === GAIN_ROLE.PRIMARY && mode === 2) {
-    for (let record = 0; record < count; record++) {
-      const current = channel.records[record].entries
-      packPointCountSymbol(
-        record !== 0,
-        record === 0
-          ? current
-          : moduloDelta(
-              current,
-              channel.records[record - 1].entries,
-              GAIN_POINT_COUNT_MAXIMUM
-            ),
-        sink
-      )
-    }
-  } else if (role === GAIN_ROLE.PRIMARY && mode === 3) {
-    sink.write(syntax.countWidth, 2)
-    sink.write(syntax.countBase, 3)
-    for (let record = 0; record < count; record++) {
-      sink.write(
-        channel.records[record].entries - syntax.countBase,
-        syntax.countWidth
-      )
-    }
-  } else if (role === GAIN_ROLE.SECONDARY && mode === 2) {
-    for (let record = 0; record < count; record++) {
-      packPointCountSymbol(
-        true,
-        moduloDelta(
-          channel.records[record].entries,
-          base.records[record].entries,
-          GAIN_POINT_COUNT_MAXIMUM
-        ),
-        sink
-      )
-    }
-  }
-}
-
-/**
- * Emit one record's first absolute gain level followed by wrapped intra-record deltas.
- *
- * @param {object} record
- * @param {BitWriter|BitCounter} sink
- */
-function packIntraRecordLevels(record, sink) {
-  for (let entry = 0; entry < record.entries; entry++) {
-    packLevelSymbol(
-      entry === 0 ? 0 : 1,
-      entry === 0
-        ? record.levels[entry]
-        : moduloDelta(
-            record.levels[entry],
-            record.levels[entry - 1],
-            GAIN_LEVEL_MAX
-          ),
-      sink
-    )
-  }
-}
-
-/**
- * Emit gain levels using the planned direct, intra-record, inter-record, fixed-width, or stereo mode.
- *
- * @param {GainCodingChannel} channel
- * @param {GainCodingChannel|null} base
- * @param {BitWriter|BitCounter} sink
- */
-function packLevels(channel, base, sink) {
-  const syntax = channel.syntax
-  const count = syntax.transmittedCount
-  const role = channelRole(channel.channelOrdinal)
-  const mode = syntax.levelMode & 3
-  if (mode === 0) {
-    for (let record = 0; record < count; record++) {
-      const current = channel.records[record]
-      for (let entry = 0; entry < current.entries; entry++) {
-        sink.write(current.levels[entry], 4)
-      }
-    }
-  } else if (role === GAIN_ROLE.PRIMARY && mode === 1) {
-    for (let record = 0; record < count; record++) {
-      packIntraRecordLevels(channel.records[record], sink)
-    }
-  } else if (role === GAIN_ROLE.PRIMARY && mode === 2) {
-    if (count > 0) packIntraRecordLevels(channel.records[0], sink)
-    for (let record = 1; record < count; record++) {
-      const current = channel.records[record]
-      const previous = channel.records[record - 1]
-      for (let entry = 0; entry < current.entries; entry++) {
-        packLevelSymbol(
-          2,
-          moduloDelta(
-            current.levels[entry],
-            gainRecordLevelOrDefault(previous, entry),
-            GAIN_LEVEL_MAX
-          ),
-          sink
-        )
-      }
-    }
-  } else if (role === GAIN_ROLE.PRIMARY && mode === 3) {
-    sink.write(syntax.levelWidth, 2)
-    sink.write(syntax.levelBase, 4)
-    for (let record = 0; record < count; record++) {
-      const current = channel.records[record]
-      for (let entry = 0; entry < current.entries; entry++) {
-        sink.write(current.levels[entry] - syntax.levelBase, syntax.levelWidth)
-      }
-    }
-  } else if (role === GAIN_ROLE.SECONDARY && mode === 1) {
-    for (let record = 0; record < count; record++) {
-      const current = channel.records[record]
-      const primary = base.records[record]
-      for (let entry = 0; entry < current.entries; entry++) {
-        packLevelSymbol(
-          3,
-          moduloDelta(
-            current.levels[entry],
-            gainRecordLevelOrDefault(primary, entry),
-            GAIN_LEVEL_MAX
-          ),
-          sink
-        )
-      }
-    }
-  } else if (role === GAIN_ROLE.SECONDARY && mode === 2) {
-    for (let record = 0; record < count; record++) {
-      const current = channel.records[record]
-      if (current.entries === 0) continue
-      const flag = syntax.levelFlags[record] & 1
-      sink.write(flag, 1)
-      if (flag !== 0) packIntraRecordLevels(current, sink)
-    }
-  }
-}
-
-/**
- * Convert a gain location to its wrapped ascending-delta symbol.
- *
- * @param {number} previous
- * @param {number} current
- * @returns {number}
- */
-function ascendingLocationSymbol(previous, current) {
-  return previous <= 0x0e ? current : current - previous - 1
-}
-
-/**
- * Emit strictly ascending gain locations with widths derived from their predecessors.
- *
- * @param {object} record
- * @param {number} startEntry
- * @param {BitWriter|BitCounter} sink
- */
-function packAscendingRecordLocations(record, startEntry, sink) {
-  for (let entry = startEntry; entry < record.entries; entry++) {
-    if (entry === 0) sink.write(record.locations[entry], 5)
-    else {
-      sink.write(
-        ascendingLocationSymbol(
-          record.locations[entry - 1],
-          record.locations[entry]
-        ),
-        ascendingLocationBits(record.locations[entry - 1])
-      )
-    }
-  }
-}
-
-/**
- * Emit A-family location increments with attack/release-dependent codebooks.
- *
- * @param {object} record
- * @param {BitWriter|BitCounter} sink
- */
-function packAIncrementRecordLocations(record, sink) {
-  if (record.entries === 0) return
-  sink.write(record.locations[0], 5)
-  for (let entry = 1; entry < record.entries; entry++) {
-    packLocationSymbol(
-      releaseCodebook(true, isRelease(record, entry)),
-      record.locations[entry] - record.locations[entry - 1],
-      sink
-    )
-  }
-}
-
-/**
- * Emit primary-channel locations predicted from the preceding gain record.
- *
- * @param {GainCodingChannel} channel
- * @param {BitWriter|BitCounter} sink
- */
-function packPrimaryPreviousLocations(channel, sink) {
-  const count = channel.syntax.transmittedCount
-  if (count > 0) packAscendingRecordLocations(channel.records[0], 0, sink)
-  for (let record = 1; record < count; record++) {
-    const current = channel.records[record]
-    const previous = channel.records[record - 1]
-    for (let entry = 0; entry < current.entries; entry++) {
-      let codebook
-      let symbol
-      if (entry === 0) {
-        codebook = LOCATION_CODEBOOK.B_ATTACK
-        symbol =
-          previous.entries > 0
-            ? moduloDelta(
-                current.locations[entry],
-                previous.locations[entry],
-                GAIN_LOCATION_MAX
-              )
-            : current.locations[entry]
-      } else if (entry >= previous.entries) {
-        codebook = releaseCodebook(true, isRelease(current, entry))
-        symbol = current.locations[entry] - current.locations[entry - 1]
-      } else {
-        codebook = releaseCodebook(false, isRelease(current, entry))
-        symbol = moduloDelta(
-          current.locations[entry],
-          previous.locations[entry],
-          GAIN_LOCATION_MAX
-        )
-      }
-      packLocationSymbol(codebook, symbol, sink)
-    }
-  }
-}
-
-/**
- * Emit secondary-channel locations as deltas from matching primary points where available.
- *
- * @param {GainCodingChannel} channel
- * @param {GainCodingChannel} base
- * @param {BitWriter|BitCounter} sink
- */
-function packSecondaryBaseDeltaLocations(channel, base, sink) {
-  for (let record = 0; record < channel.syntax.transmittedCount; record++) {
-    const current = channel.records[record]
-    const primary = base.records[record]
-    for (let entry = 0; entry < current.entries; entry++) {
-      if (entry === 0) {
-        packLocationSymbol(
-          LOCATION_CODEBOOK.C_ATTACK,
-          primary.entries > 0
-            ? moduloDelta(
-                current.locations[entry],
-                primary.locations[entry],
-                GAIN_LOCATION_MAX
-              )
-            : current.locations[entry],
-          sink
-        )
-      } else if (isRelease(current, entry) && entry < primary.entries) {
-        const changed = current.locations[entry] !== primary.locations[entry]
-        sink.write(changed ? 1 : 0, 1)
-        if (changed) {
-          sink.write(
-            ascendingLocationSymbol(
-              current.locations[entry - 1],
-              current.locations[entry]
-            ),
-            ascendingLocationBits(current.locations[entry - 1])
-          )
-        }
-      } else if (entry < primary.entries) {
-        packLocationSymbol(
-          LOCATION_CODEBOOK.C_ATTACK,
-          moduloDelta(
-            current.locations[entry],
-            primary.locations[entry],
-            GAIN_LOCATION_MAX
-          ),
-          sink
-        )
-      } else {
-        packLocationSymbol(
-          releaseCodebook(true, isRelease(current, entry)),
-          current.locations[entry] - current.locations[entry - 1],
-          sink
-        )
-      }
-    }
-  }
-}
-
-/**
- * Emit each secondary record as either a primary copy or a complete A-family recode.
- *
- * @param {GainCodingChannel} channel
- * @param {GainCodingChannel} base
- * @param {BitWriter|BitCounter} sink
- */
-function packSecondaryRecodeLocations(channel, base, sink) {
-  for (let record = 0; record < channel.syntax.transmittedCount; record++) {
-    const current = channel.records[record]
-    const primary = base.records[record]
-    if (current.entries === 0) continue
-    const flag = channel.syntax.locationFlags[record] & 1
-    if (current.entries <= primary.entries) {
-      sink.write(flag, 1)
-      if (flag === 0) continue
-    }
-    packAIncrementRecordLocations(current, sink)
-  }
-}
-
-/**
- * Dispatch location emission to the direct, A-family, previous-record, or stereo predictor selected by the plan.
- *
- * @param {GainCodingChannel} channel
- * @param {GainCodingChannel|null} base
- * @param {BitWriter|BitCounter} sink
- */
-function packLocations(channel, base, sink) {
-  const syntax = channel.syntax
-  const count = syntax.transmittedCount
-  const role = channelRole(channel.channelOrdinal)
-  const mode = syntax.locationMode & 3
-  if (mode === 0) {
-    for (let record = 0; record < count; record++) {
-      packAscendingRecordLocations(channel.records[record], 0, sink)
-    }
-  } else if (role === GAIN_ROLE.PRIMARY && mode === 1) {
-    for (let record = 0; record < count; record++) {
-      packAIncrementRecordLocations(channel.records[record], sink)
-    }
-  } else if (role === GAIN_ROLE.PRIMARY && mode === 2) {
-    packPrimaryPreviousLocations(channel, sink)
-  } else if (role === GAIN_ROLE.PRIMARY && mode === 3) {
-    sink.write(syntax.locationWidth - 1, 2)
-    sink.write(syntax.locationBase, 5)
-    for (let record = 0; record < count; record++) {
-      const current = channel.records[record]
-      for (let entry = 0; entry < current.entries; entry++) {
-        sink.write(
-          current.locations[entry] - syntax.locationBase - entry,
-          syntax.locationWidth
-        )
-      }
-    }
-  } else if (role === GAIN_ROLE.SECONDARY && mode === 1) {
-    packSecondaryBaseDeltaLocations(channel, base, sink)
-  } else if (role === GAIN_ROLE.SECONDARY && mode === 2) {
-    packSecondaryRecodeLocations(channel, base, sink)
-  } else if (role === GAIN_ROLE.SECONDARY && mode === 3) {
-    for (let record = 0; record < count; record++) {
-      const current = channel.records[record]
-      const primary = base.records[record]
-      packAscendingRecordLocations(
-        current,
-        Math.min(current.entries, primary.entries),
-        sink
-      )
-    }
-  }
-}
-
-/**
  * Emit one immutable selected gain channel in header/plane wire order.
  *
  * @param {GainCodingPlan} plan Selected coding-unit plan.
@@ -1474,29 +1180,21 @@ function packLocations(channel, base, sink) {
  * @returns {void}
  */
 function packGainChannel(plan, channelIndex, sink) {
-  if (
-    !(plan instanceof GainCodingPlan) ||
-    !Number.isInteger(channelIndex) ||
-    channelIndex < 0 ||
-    channelIndex >= plan.channelCount ||
-    typeof sink?.write !== 'function'
-  ) {
-    throw new RangeError('ATRAC3plus gain pack request is invalid')
-  }
   const channel = plan.channels[channelIndex]
-  const base = plan.channels[0]
+  const base = channelIndex === 0 ? null : plan.channels[0]
   const syntax = channel.syntax
+  const role = channelRole(channel.channelOrdinal)
   sink.write(syntax.hasData, 1)
   if (syntax.hasData === 0) return
   sink.write(syntax.transmittedCount - 1, 4)
   sink.write(syntax.hasDelta, 1)
   if (syntax.hasDelta !== 0) sink.write(syntax.effectiveCount - 1, 4)
   sink.write(syntax.pointCountMode, 2)
-  packPointCounts(channel, base, sink)
+  emitPointCounts(channel, base, role, syntax.pointCountMode & 3, 0, sink)
   sink.write(syntax.levelMode, 2)
-  packLevels(channel, base, sink)
+  emitLevels(channel, base, role, syntax.levelMode & 3, sink)
   sink.write(syntax.locationMode, 2)
-  packLocations(channel, base, sink)
+  emitLocations(channel, base, role, syntax.locationMode & 3, 0, sink)
 }
 
 /**
@@ -1509,6 +1207,9 @@ function packGainChannel(plan, channelIndex, sink) {
 export function packGainSection(plan, sink) {
   if (!(plan instanceof GainCodingPlan)) {
     throw new TypeError('ATRAC3plus gain section requires a selected plan')
+  }
+  if (typeof sink?.write !== 'function') {
+    throw new RangeError('ATRAC3plus gain pack request is invalid')
   }
   for (let channel = 0; channel < plan.channelCount; channel++) {
     packGainChannel(plan, channel, sink)

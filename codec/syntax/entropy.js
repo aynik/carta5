@@ -132,6 +132,45 @@ export function writeCanonicalSymbol(codeLengths, symbol, sink) {
 }
 
 /**
+ * Emit one canonical symbol or throw when its codebook forbids the value.
+ *
+ * @param {Uint8Array} codeLengths Canonical length table.
+ * @param {number} symbol Symbol index.
+ * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
+ * @param {string} message Error message when the symbol is absent.
+ * @returns {void}
+ */
+export function writeCanonicalSymbolOrThrow(
+  codeLengths,
+  symbol,
+  sink,
+  message
+) {
+  if (!writeCanonicalSymbol(codeLengths, symbol, sink)) {
+    throw new RangeError(message)
+  }
+}
+
+/**
+ * Return the first candidate index attaining the minimum measured cost.
+ *
+ * @param {ArrayLike<number>} costs Candidate bit costs.
+ * @param {number} [count=costs.length] Active candidate count.
+ * @returns {number} Lowest-cost candidate index.
+ */
+export function lowestCostMode(costs, count = costs.length) {
+  let mode = 0
+  let cost = costs[0]
+  for (let candidate = 1; candidate < count; candidate++) {
+    if (costs[candidate] < cost) {
+      mode = candidate
+      cost = costs[candidate]
+    }
+  }
+  return mode
+}
+
+/**
  * Read one canonical symbol through the reference's maximum-width prefix.
  *
  * @param {Uint8Array} codeLengths Canonical length table.
