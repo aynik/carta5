@@ -21,7 +21,7 @@ function checksum(values, rawValue = (value) => value) {
 
 describe('canonical ATRAC3plus tables', () => {
   it('centralizes every canonical ATRAC3plus lookup table', () => {
-    expect(Object.keys(tables)).toHaveLength(101)
+    expect(Object.keys(tables)).toHaveLength(98)
   })
 
   it('preserves codec table shapes and typed ownership', () => {
@@ -46,10 +46,9 @@ describe('canonical ATRAC3plus tables', () => {
     ])
   })
 
-  it('preserves complete QMF, DFT, and MDCT table geometry', () => {
+  it('preserves complete QMF and MDCT table geometry', () => {
     expect(transformTables.QMF_ANALYSIS_COEFFICIENT_BITS).toHaveLength(640)
     expect(transformTables.QMF_SYNTHESIS_COEFFICIENT_BITS).toHaveLength(640)
-    expect(transformTables.DFT_16_TWIDDLES).toHaveLength(8)
     for (const table of [
       transformTables.MDCT_WINDOW_BOTH_TRANSIENT,
       transformTables.MDCT_WINDOW_PREVIOUS_TRANSIENT,

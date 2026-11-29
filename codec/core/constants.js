@@ -69,8 +69,6 @@ export const GAIN_SCALE_STEP_COUNT = 64
 export const GAIN_SCALE_SAMPLE_COUNT = 256
 /** Four-sample detector blocks measured in one gain-analysis window. */
 export const GAIN_WINDOW_BLOCKS = 32
-/** PCM values measured by each gain-analysis detector block. */
-export const GAIN_WINDOW_FLOATS_PER_BLOCK = 4
 
 /** Fixed ATRAC3plus MDCT kernel geometry. */
 export const MDCT_TIME_SAMPLE_COUNT = 256
@@ -143,29 +141,13 @@ export const ANALYSIS_GAIN_ADJUSTMENT_GAIN_MAX_CHANNELS = 2
 /** Analysis gain adjustment gain window samples. */
 export const ANALYSIS_GAIN_ADJUSTMENT_GAIN_WINDOW_SAMPLES = 256
 
-/** Analysis gain detection current. */
-export const GAIN_DETECTION_CURRENT = 1
-
 /** Analysis gain detection gain bands. */
 export const GAIN_DETECTION_BANDS = 16
+export const GAIN_DETECTION_BOUNDARY_BIAS = 0.2
+export const GAIN_DETECTION_INTERIOR_BIAS = 0.55
 
 /** Analysis gain detection gain max channels. */
 export const GAIN_DETECTION_MAX_CHANNELS = 2
-
-/** Analysis gain detection gain prefix samples. */
-export const GAIN_DETECTION_PREFIX_SAMPLES = 12
-
-/** Analysis gain detection group entries. */
-export const GAIN_DETECTION_GROUP_ENTRIES = 64
-
-/** Analysis gain detection next. */
-export const GAIN_DETECTION_NEXT = 2
-
-/** Analysis gain detection no entry. */
-export const GAIN_DETECTION_NO_ENTRY = -1
-
-/** Analysis gain detection previous. */
-export const GAIN_DETECTION_PREVIOUS = 0
 
 /** Analysis gain overflow normalize tail level. */
 export const ANALYSIS_GAIN_OVERFLOW_NORMALIZE_TAIL_LEVEL = 6
@@ -189,12 +171,6 @@ export const BAND_STRIDE = ANALYSIS_SLOTS * SUBBAND_SAMPLES
 
 /** Band0 source tail level. */
 export const BAND0_SOURCE_TAIL_LEVEL = 6
-
-/** Boundary end. */
-export const BOUNDARY_END = 1
-
-/** Boundary start. */
-export const BOUNDARY_START = 0
 
 /** Channel header bits. */
 export const CHANNEL_HEADER_BITS =
@@ -296,12 +272,6 @@ export const DONE = 2
 /** Draining. */
 export const DRAINING = 1
 
-/** Expand after. */
-export const EXPAND_AFTER = 2
-
-/** Expand before. */
-export const EXPAND_BEFORE = 1
-
 /** Feeding. */
 export const FEEDING = 0
 
@@ -314,20 +284,11 @@ export const FLOAT_ROUNDING_BIAS = Math.fround(12582912)
 /** Gain band count. */
 export const GAIN_BAND_COUNT = 16
 
-/** Gain control initial bits log2 e. */
-export const GAIN_CONTROL_INITIAL_BITS_LOG2_E = 1.442695021629333
-
 /** Gain control log2 e. */
 export const GAIN_CONTROL_LOG2_E = Math.fround(Math.LOG2E)
 
 /** Gain event samples per block. */
 export const GAIN_EVENT_SAMPLES_PER_BLOCK = 4
-
-/** Gain floats per block. */
-export const GAIN_FLOATS_PER_BLOCK = 4
-
-/** Gain history samples. */
-export const GAIN_HISTORY_SAMPLES = 64
 
 /** Gain minimum. */
 export const GAIN_MINIMUM = -6
@@ -339,9 +300,6 @@ export const GAIN_MODE_FORBIDDEN_BITS = 0x4000
 
 /** Gain point count maximum. */
 export const GAIN_POINT_COUNT_MAXIMUM = 7
-
-/** Gain point groups. */
-export const GAIN_POINT_GROUPS = 2
 
 /** Gain records. */
 export const GAIN_RECORDS = ANALYSIS_BANDS
@@ -503,12 +461,6 @@ export const RAW_BITS = 3
 /** Record merge max final change energy ratio. */
 
 /** Record merge strict shape error. */
-
-/** Reduction level ceiling. */
-export const REDUCTION_LEVEL_CEILING = 9
-
-/** Reduction level floor. */
-export const REDUCTION_LEVEL_FLOOR = -6
 
 /** Row length. */
 export const ROW_LENGTH = QUANTIZATION_UNIT_COUNT
@@ -698,9 +650,6 @@ export const ANALYSIS_RESIDUAL_OVERLAP_SAMPLES =
 /** Analysis sample count. */
 export const ANALYSIS_SAMPLE_COUNT = ANALYSIS_BANDS * BAND_STRIDE
 
-/** Arena entries. */
-export const ARENA_ENTRIES = 3 * GAIN_DETECTION_GROUP_ENTRIES
-
 /** Code-table context stride. */
 export const CODE_TABLE_CONTEXT_STRIDE =
   SPECTRUM_MODE_COUNT * CODE_TABLE_MODE_STRIDE
@@ -709,37 +658,15 @@ export const CODE_TABLE_CONTEXT_STRIDE =
 export const DESCRIPTORS_PER_CONTEXT =
   SPECTRUM_CODE_TABLE_COUNT * SPECTRUM_MODE_COUNT
 
-/** Gain detection samples. */
-export const GAIN_DETECTION_SAMPLES =
-  GAIN_DETECTION_PREFIX_SAMPLES + SUBBAND_SAMPLES
-
 /** Gain event sample offset. */
 export const GAIN_EVENT_SAMPLE_OFFSET =
   ANALYSIS_GAIN_ADJUSTMENT_GAIN_WINDOW_SAMPLES / 2
-
-/** Gain point entry count. */
-export const GAIN_POINT_ENTRY_COUNT =
-  GAIN_POINT_GROUPS * GAIN_DETECTION_GROUP_ENTRIES
 
 /** Offset max units. */
 export const OFFSET_MAX_UNITS = 5 * OFFSET_SCALE
 
 /** Offset min units. */
 export const OFFSET_MIN_UNITS = -6 * OFFSET_SCALE
-
-/** Gain control epsilon. */
-export const GAIN_CONTROL_EPSILON = Math.fround(1e-8)
-
-/** Gain control epsilon in squared-power units. */
-export const GAIN_CONTROL_POWER_EPSILON = Math.fround(
-  GAIN_CONTROL_EPSILON * GAIN_CONTROL_EPSILON
-)
-
-/** Gain control inverse 7. */
-export const GAIN_CONTROL_INVERSE_7 = Math.fround(1 / 7)
-
-/** Gain control scale. */
-export const GAIN_CONTROL_SCALE = Math.fround(Math.fround(Math.LOG2E) / 8)
 
 /** Correlation low. */
 export const CORRELATION_LOW = 0.0010000001639127731

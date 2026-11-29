@@ -1,56 +1,6 @@
 /** Fixed-capacity storage owned by encoder analysis stages. */
 
-import {
-  ANALYSIS_BANDS,
-  GAIN_SLOT_COUNT,
-  GAIN_WINDOW_BLOCKS,
-  SUBBAND_SAMPLES,
-} from '../core/constants.js'
-
-/**
- * @typedef {object} GainPeakMeasurement
- * @property {i32} maximumIndex Block containing the largest absolute peak.
- * @property {number} maximumValue Largest absolute sample magnitude.
- * @property {number} activity Unsigned 32-bit block-activity mask.
- */
-
-/**
- * Stage-private buffers reused across gain-window measurements.
- *
- * @property {GainPeakMeasurement} peakResult Reusable aggregate peak measurement.
- * @nativeStable Own data descriptors and field order stay fixed after construction.
- */
-export class GainMeasurementScratch {
-  /**
-   * Allocate detector spectra, peaks, and stable ordering work.
-   */
-  constructor() {
-    this.spectrum = new Float32Array(16)
-    this.blockPeaks = new Float32Array(GAIN_WINDOW_BLOCKS)
-    this.peakResult = { maximumIndex: 0, maximumValue: 0, activity: 0 }
-    this.sortedOrder = {
-      indices: new Int32Array(GAIN_WINDOW_BLOCKS * 2),
-      length: 0,
-    }
-  }
-}
-
-/**
- * Stage-private lowering and reconstruction work for gain envelopes.
- * @nativeStable Own data descriptors and field order stay fixed after construction.
- */
-export class GainEnvelopeScratch {
-  /**
-   * Allocate fixed-capacity gain-point and per-window vectors.
-   */
-  constructor() {
-    this.locations = new Uint32Array(GAIN_SLOT_COUNT)
-    this.levels = new Uint32Array(GAIN_SLOT_COUNT)
-    this.idealLevels = new Int32Array(GAIN_WINDOW_BLOCKS)
-    this.signalPower = new Float64Array(GAIN_WINDOW_BLOCKS)
-    this.currentRawLevels = new Int32Array(GAIN_WINDOW_BLOCKS)
-  }
-}
+import { ANALYSIS_BANDS, SUBBAND_SAMPLES } from '../core/constants.js'
 
 /**
  * Stage-private buffers for one coding-unit intensity analysis pass.

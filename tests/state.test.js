@@ -31,11 +31,7 @@ import {
 } from '../codec/state/decoder/image.js'
 import { FrameDecodeStorage } from '../codec/state/decoder/syntax.js'
 import { CodeTableAccountingTransaction } from '../codec/state/code-table.js'
-import {
-  GainEnvelopeScratch,
-  GainMeasurementScratch,
-  IntensityScratch,
-} from '../codec/state/analysis.js'
+import { IntensityScratch } from '../codec/state/analysis.js'
 import { GainCodingPlan } from '../codec/state/gain/coding.js'
 import {
   GainAnalysisScratch,
@@ -184,7 +180,7 @@ describe('ATRAC3plus persistent state', () => {
     expect(new DecoderState().topology).toBeDefined()
     expect(decoderFrame.spectra).toHaveLength(MAX_CHANNELS)
     expect(decoderFrame.outputChannels).toHaveLength(MAX_CHANNELS)
-    expect(new GainDetectionScratch().measurement).toBeDefined()
+    expect(new GainDetectionScratch().peaks).toBeInstanceOf(Float32Array)
     const gain = new GainAnalysisScratch()
     expect(gain.adjustment).toBeNull()
     expect(gain.configureAdjustment(1)).toBeInstanceOf(LowRateGainScratch)
@@ -219,7 +215,7 @@ describe('ATRAC3plus persistent state', () => {
     const stagedSamples = staged.analysisChannels[0].samples
     const stagedPresence = staged.sharedCodingUnits[0].presenceFlags[1]
     const stagedWordLengths = staged.channelBlocks[0].syntax.wordLengths
-    const stagedPoints = staged.channelBlocks[0].detection.bands[3].points.index
+    const stagedEnergySum = staged.channelBlocks[0].detection.energySum
     const stagedGainLocations =
       staged.channelBlocks[0].currentGainRecords[4].locations
 
@@ -233,8 +229,8 @@ describe('ATRAC3plus persistent state', () => {
     const channel = source.channelBlocks[0]
     channel.currentScaleHistory.scales[4] = 1.25
     channel.intensityHistory.setCorrelation(2, 9, -0.5)
-    channel.detection.bands[3].points.index[65] = 27
-    channel.detection.bands[3].scaleHistory[17] = 2.5
+    channel.detection.energySum[3] = 27.5
+    channel.detection.energyRatio[3] = 1.5
     channel.scaleFactorEncode.mode2Values[100] = 41
     channel.currentGainRecords[4].entries = 1
     channel.currentGainRecords[4].locations[0] = 12
@@ -252,9 +248,7 @@ describe('ATRAC3plus persistent state', () => {
     expect(staged.analysisChannels[0].bandSlots[2][8][11]).toBe(3.5)
     expect(staged.analysisChannels[0].tail[17]).toBe(-2.25)
     expect(staged.intensityCodingUnits[0].mixHistory[9]).toBe(0.75)
-    expect(staged.channelBlocks[0].detection.bands[3].points.index).toBe(
-      stagedPoints
-    )
+    expect(staged.channelBlocks[0].detection.energySum).toBe(stagedEnergySum)
     expect(staged.channelBlocks[0].currentGainRecords[4].locations).toBe(
       stagedGainLocations
     )
@@ -262,14 +256,14 @@ describe('ATRAC3plus persistent state', () => {
     expect(staged.channelBlocks[0].intensityHistory.correlation(2, 9)).toBe(
       -0.5
     )
-    expect(stagedPoints[65]).toBe(27)
+    expect(stagedEnergySum[3]).toBe(27.5)
     expect(staged.channelBlocks[0].scaleFactorEncode.mode2Values[100]).toBe(41)
     expect(stagedGainLocations[0]).toBe(12)
 
     staged.channelBlocks[0].syntax.wordLengths[7] = 1
     expect(source.channelBlocks[0].syntax.wordLengths[7]).toBe(6)
-    stagedPoints[65] = 1
-    expect(channel.detection.bands[3].points.index[65]).toBe(27)
+    stagedEnergySum[3] = 1
+    expect(channel.detection.energySum[3]).toBe(27.5)
   })
 
   it('copies only the active encoder topology when geometry is supplied', () => {
@@ -485,12 +479,6 @@ describe('ATRAC3plus persistent state', () => {
       4
     )
     expect(pool.encoder.scratch.gain).toBeInstanceOf(GainAnalysisScratch)
-    expect(pool.encoder.scratch.gain.detection.measurement).toBeInstanceOf(
-      GainMeasurementScratch
-    )
-    expect(pool.encoder.scratch.gain.detection.envelope).toBeInstanceOf(
-      GainEnvelopeScratch
-    )
     expect(pool.encoder.scratch.gain.detection).toBeInstanceOf(
       GainDetectionScratch
     )

@@ -618,11 +618,6 @@ export const QMF_ANALYSIS_COEFFICIENT_BITS = new Uint32Array([
   3229111288, 1081948844, 3229593871,
 ])
 
-export const DFT_16_TWIDDLES = new Float32Array([
-  1, 0, 0.7071067690849304, 0.7071067690849304, 0.7071067690849304,
-  0.4619397521018982, 0.3535533845424652, 0.19134171307086945,
-])
-
 export const MDCT_REVERSE_FLAGS_BY_SUBBAND = new Uint8Array([
   0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1, 0, 1,
 ])
@@ -2059,18 +2054,6 @@ export const CORE_MODE_EXCLUSIVE_THRESHOLDS = Object.freeze([
   [0x157b, 0x02],
 ])
 
-export const GAIN_POINT_FIELDS = Object.freeze([
-  'index',
-  'delta',
-  'disabled',
-  'step',
-  'hasLink',
-  'linkGroupDelta',
-  'linkIndex',
-  'spanCost',
-  'pointCount',
-])
-
 export const LEVEL_CODE_LENGTHS = Object.freeze([
   GAIN_LEVEL_CODEBOOK_A_CODE_LENGTHS,
   GAIN_LEVEL_CODEBOOK_B_CODE_LENGTHS,
@@ -2226,13 +2209,6 @@ export const QMF_SYNTHESIS_FILTER_COEFFICIENTS = (() => {
 /** Dense modulation applied before Carta5 QMF synthesis filtering. */
 export const QMF_SYNTHESIS_MODULATION_COEFFICIENTS =
   QMF_SYNTHESIS_COEFFICIENTS.subarray(0, QMF_BANDS * QMF_BANDS)
-
-export const HALF_HANN_WINDOW = Object.freeze(
-  [
-    0x3c1d6830, 0x3dac933b, 0x3e638c4c, 0x3ece0e90, 0x3f18f8b8, 0x3f471ced,
-    0x3f6a6d99, 0x3f7d8a5f,
-  ].map(float32FromBits)
-)
 
 export const INTENSITY_RAMP_64 = Float32Array.from(
   [

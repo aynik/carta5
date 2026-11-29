@@ -1,142 +1,30 @@
-/** ATRAC3plus gain-point detection, reduction, and detached publication. */
+/** ATRAC3plus 16-band peak-interval gain detector and detached publication. */
 
-import {
-  prepareGainEnvelopeReference,
-  reconstructGainDeltaLevels,
-  scoreGainLevelAdjustment,
-  writeGainRecordDeltaEnvelope,
-} from './records.js'
-import {
-  gainBlock4IsActive,
-  buildSortedIndexOrder,
-  computeGainFlatnessScale,
-  measureGainBlockPeaks,
-  requiredGainRangeBits,
-} from './measurement.js'
+import { normalizeGainRecord } from './records.js'
 import { planLowModeGainAdjustment } from './adjustment.js'
+import { lowRateGainScratchDepth } from '../../state/gain/analysis.js'
 import {
-  GainPointWorkArena,
-  lowRateGainScratchDepth,
-} from '../../state/gain/analysis.js'
-import { saturatingInt32FromFloat } from '../../utils.js'
-import {
-  BOUNDARY_END,
-  BOUNDARY_START,
-  GAIN_DETECTION_CURRENT,
-  EXPAND_AFTER,
-  EXPAND_BEFORE,
-  GAIN_DETECTION_BANDS,
+  ANALYSIS_GAIN_OVERFLOW_NORMALIZE_TAIL_LEVEL,
   GAIN_CONTROL_LOG2_E,
   GAIN_CONTROL_SPAN_OFFSET_8,
   GAIN_CONTROL_SPAN_OFFSET_16,
   GAIN_CONTROL_SPAN_OFFSET_32,
   GAIN_CONTROL_START_OFFSET,
-  GAIN_FLOATS_PER_BLOCK,
+  GAIN_DETECTION_BANDS,
+  GAIN_DETECTION_BOUNDARY_BIAS,
+  GAIN_DETECTION_INTERIOR_BIAS,
   GAIN_DETECTION_MAX_CHANNELS,
-  GAIN_DETECTION_PREFIX_SAMPLES,
-  GAIN_DETECTION_GROUP_ENTRIES,
-  GAIN_DETECTION_NEXT,
-  GAIN_DETECTION_NO_ENTRY,
-  GAIN_DETECTION_PREVIOUS,
-  REDUCTION_LEVEL_CEILING,
-  REDUCTION_LEVEL_FLOOR,
+  GAIN_LEVEL_MAX,
+  GAIN_MINIMUM,
+  GAIN_SLOT_COUNT,
   GAIN_WINDOW_BLOCKS,
 } from '../../core/constants.js'
 
-/** @typedef {import('./measurement.js').GainIndexOrder} GainIndexOrder */
-/** @typedef {import('../../state/gain/analysis.js').GainBandState} GainBandState */
-/** @typedef {import('../../state/gain/analysis.js').GainPointSpan} GainPointSpan */
-/** @typedef {import('../../state/gain/analysis.js').GainPointBudget} GainPointBudget */
-
 /** @typedef {import('../../state/gain/analysis.js').GainDetectionRequest} GainDetectionRequest */
-/** @typedef {import('../../state/gain/analysis.js').GainMergeFrontier} GainMergeFrontier */
-/** @typedef {import('../../state/gain/analysis.js').GainProbeSet} GainProbeSet */
-/** @typedef {import('../../state/gain/analysis.js').GainReductionCandidate} GainReductionCandidate */
-/** @typedef {import('../../state/gain/analysis.js').GainReductionAction} GainReductionAction */
+/** @typedef {import('../../state/gain/analysis.js').GainDetectionScratch} GainDetectionScratch */
+/** @typedef {import('../../state/gain/analysis.js').LowRateGainScratch} LowRateGainScratch */
 
-/**
- * @typedef {object} GainActiveRemoval
- * @property {boolean} previousIsSentinel Whether the preceding link is a list head.
- * @property {i32} previous Preceding active index, or the no-entry sentinel.
- * @property {i32} next Following active index, or the no-entry sentinel.
- */
-
-/**
- * Translate a history generation and point ordinal into the flat gain-point arena index.
- *
- * @param {i32} generation
- * @param {i32} index
- * @returns {i32}
- */
-function generationSlot(generation, index) {
-  return generation * GAIN_DETECTION_GROUP_ENTRIES + index
-}
-
-/**
- * Load band state from committed history into the detached workspace used inside the fixed-capacity gain-point detector and reduction graph.
- *
- * @param {GainDetectionBand} persisted
- * @param {GainBandState} state
- * @returns {GainBandState}
- */
-function loadBandState(persisted, state) {
-  state.pointCounts.set([persisted.pointCounts[0], persisted.pointCounts[1], 0])
-  state.disabledCounts.set([
-    persisted.disabledCounts[0],
-    persisted.disabledCounts[1],
-    0,
-  ])
-  state.duplicateCounts.set([persisted.duplicateCount, 0, 0])
-  state.previousAbsoluteLevel = persisted.previousAbsoluteLevel
-  state.previousPeakIndex = persisted.previousPeakIndex
-  state.currentPeakIndex = persisted.currentPeakIndex | 0
-  state.previousPeak = persisted.previousPeak
-  state.currentPeak = persisted.currentPeak
-  return state
-}
-
-/**
- * Copy the detector's next gain-point generation into persistent channel history.
- *
- * @param {GainBandState} state
- * @param {GainDetectionBand} persisted
- * @param {number} maximumIndex
- * @param {number} maximumValue
- * @param {Float32Array} absoluteLevels
- * @param {Float32Array} scaleFactors
- */
-function commitBandState(
-  state,
-  persisted,
-  maximumIndex,
-  maximumValue,
-  absoluteLevels,
-  scaleFactors
-) {
-  const previousAbsoluteLevel = persisted.absoluteLevelHistory[31]
-  persisted.absoluteLevelHistory.copyWithin(0, 32)
-  persisted.absoluteLevelHistory.set(absoluteLevels, 32)
-  state.previousAbsoluteLevel = previousAbsoluteLevel
-  persisted.scaleHistory.copyWithin(0, 32, 63)
-  for (let index = 0; index < 32; index++) {
-    persisted.scaleHistory[31 + index] = scaleFactors[1 + index]
-  }
-  persisted.scaleHistory[63] = 0
-  state.previousPeakIndex = state.currentPeakIndex >>> 0
-  state.currentPeakIndex = maximumIndex
-  state.previousPeak = state.currentPeak
-  state.currentPeak = maximumValue
-  persisted.previousAbsoluteLevel = state.previousAbsoluteLevel
-  persisted.previousPeakIndex = state.previousPeakIndex
-  persisted.currentPeakIndex = state.currentPeakIndex >>> 0
-  persisted.previousPeak = state.previousPeak
-  persisted.currentPeak = state.currentPeak
-  persisted.pointCounts[0] = state.pointCounts[GAIN_DETECTION_CURRENT]
-  persisted.pointCounts[1] = state.pointCounts[GAIN_DETECTION_NEXT]
-  persisted.disabledCounts[0] = state.disabledCounts[GAIN_DETECTION_CURRENT]
-  persisted.disabledCounts[1] = state.disabledCounts[GAIN_DETECTION_NEXT]
-  persisted.duplicateCount = state.duplicateCounts[GAIN_DETECTION_CURRENT]
-}
+const GAIN_UNITY_LEVEL = -GAIN_MINIMUM
 
 /**
  * Resolve detector tuning into caller-owned coding-unit storage.
@@ -190,141 +78,76 @@ export function configureGainDetectionRequest(
 }
 
 /**
- * Translate a candidate and sort position into the flat ordering workspace.
+ * Measure 32 four-sample block absolute peaks for one 128-sample subband slot
+ * and return the peak block index.
  *
- * @param {GainIndexOrder} order
- * @param {i32} position
- * @returns {i32}
- * @nativeUnchecked Search positions identify a populated ordering entry or the no-entry sentinel.
+ * @param {Float32Array} samples 128-sample subband slot.
+ * @param {Float32Array} output Destination buffer of at least `offset + 32`.
+ * @param {i32} offset First output block index.
+ * @returns {i32} Peak block index in `0..31`.
  */
-function orderIndex(order, position) {
-  return position !== GAIN_DETECTION_NO_ENTRY ? order.indices[position] : 0
-}
-
-/**
- * Advance to the next live entry in the candidate ordering.
- *
- * @param {GainIndexOrder} order
- * @param {i32} position
- * @returns {i32}
- */
-function orderNext(order, position) {
-  const next = position + 1
-  return position !== GAIN_DETECTION_NO_ENTRY && next < order.length
-    ? next
-    : GAIN_DETECTION_NO_ENTRY
-}
-
-/**
- * Load persisted gain points into the arena and initialize detector-local links and counters.
- *
- * @param {PointSearchState} state
- * @param {number} value
- * @param {i32} windowStart
- * @param {i32} windowEnd
- * @param {i32} indexPosition
- * @param {i32} startBits
- * @param {i32} endBits
- * @param {i32} expansion
- */
-function initializePointState(
-  state,
-  value,
-  windowStart,
-  windowEnd,
-  indexPosition,
-  startBits,
-  endBits,
-  expansion
-) {
-  state.reset()
-  state.value = value
-  state.boundaryStart[0] = startBits
-  state.boundaryEnd[1] = endBits
-  state.start = windowStart
-  state.end = windowEnd
-  state.windowStart = windowStart
-  state.windowEnd = windowEnd
-  state.expansions = expansion
-  state.indexPosition = indexPosition
-}
-
-/**
- * Materialize derived gain-point links, spans, and syntax costs from the compact persisted state.
- *
- * @param {PointSearchState} source
- * @param {GainIndexOrder} order
- * @param {i32} expansion
- * @param {PointSearchState} destination
- * @nativeUnchecked Live ordering positions come from the detector-owned bounded index list.
- */
-function expandPointState(source, order, expansion, destination) {
-  destination.reset()
-  const head = orderIndex(order, source.indexPosition)
-  const limit = expansion === EXPAND_BEFORE ? source.start : source.end
-  let position = orderNext(order, source.indexPosition)
-  while (position !== GAIN_DETECTION_NO_ENTRY) {
-    const index = order.indices[position]
-    const inside =
-      expansion === EXPAND_BEFORE
-        ? index < head && index > limit
-        : index > head && index < limit
-    if (inside) break
-    position = orderNext(order, position)
+function measureSlotBlockPeaks(samples, output, offset) {
+  let peakIndex = 0
+  let peakValue = 0
+  for (let block = 0; block < GAIN_WINDOW_BLOCKS; block++) {
+    const base = block << 2
+    let blockPeak = 0
+    for (let i = 0; i < 4; i++) {
+      const mag = Math.abs(samples[base + i])
+      if (mag > blockPeak) blockPeak = mag
+    }
+    output[offset + block] = blockPeak
+    if (blockPeak > peakValue) {
+      peakValue = blockPeak
+      peakIndex = block
+    }
   }
-  if (expansion === EXPAND_BEFORE) {
-    destination.stride =
-      limit === source.windowStart ? head * 2 - 0x20 : (head - limit) * 2 - 2
-    destination.start = limit
-    destination.end = head
-  } else {
-    destination.stride =
-      limit === source.windowEnd
-        ? (0x1f - head) * 2 + 0x20
-        : (limit - head) * 2 - 2
-    destination.start = head
-    destination.end = limit
+  return peakIndex
+}
+
+/**
+ * Measure the four-sample absolute peak of a single block.
+ *
+ * @param {Float32Array} samples Subband samples.
+ * @param {i32} offset First sample index.
+ * @returns {number} Four-sample peak magnitude.
+ */
+function blockPeak4(samples, offset) {
+  let peak = 0
+  for (let i = 0; i < 4; i++) {
+    const mag = Math.abs(samples[offset + i])
+    if (mag > peak) peak = mag
   }
-  destination.windowStart = source.windowStart
-  destination.windowEnd = source.windowEnd
-  destination.indexPosition = position
+  return peak
 }
 
 /**
- * Map a wrapped gain index to the syntax group used for delta coding.
+ * Return the clamped logarithmic range width required between two levels.
  *
- * @param {i32} index
- * @returns {i32}
+ * @param {number} baseLevel Smaller reference level.
+ * @param {number} highestLevel Larger measured level.
+ * @param {i32} bitLimit Maximum returned width.
+ * @returns {i32} Required clamped range width.
  */
-function gainIndexGroup(index) {
-  return index > 0x1f ? 1 : 0
+function requiredRangeBits(baseLevel, highestLevel, bitLimit) {
+  if (!(baseLevel > 0 && highestLevel > baseLevel)) return 0
+  if (highestLevel >= baseLevel * 2 ** bitLimit) return bitLimit
+  const bits = Math.trunc(Math.log2(highestLevel / baseLevel)) + 1
+  return bits > bitLimit ? bitLimit : bits
 }
 
 /**
- * Report whether two gain-point spans overlap or share a boundary.
+ * Span-length rounding bias for top-down peak-interval splitting.
  *
- * @param {GainPointSpan} span Candidate gain-point span.
- * @param {i32} boundary
- * @param {PointSearchState} state
- * @returns {boolean}
+ * @param {i32} start Open interval start.
+ * @param {i32} end Open interval end.
+ * @param {i32} windowStart Bridge window start sentinel.
+ * @param {i32} windowEnd Bridge window end sentinel.
+ * @returns {number} Fractional bit offset.
  */
-function spanTouches(span, boundary, state) {
-  return boundary === BOUNDARY_START
-    ? span.start === state.windowStart
-    : span.end === state.windowEnd
-}
-
-/**
- * Convert a gain-point span into its compact stored offset.
- *
- * @param {i32} start
- * @param {i32} end
- * @param {PointSearchState} state
- * @returns {number}
- */
-function gainSpanOffset(start, end, state) {
-  if (start === state.windowStart) return GAIN_CONTROL_START_OFFSET
-  if (end === state.windowEnd) return GAIN_CONTROL_SPAN_OFFSET_16
+function gainSpanOffset(start, end, windowStart, windowEnd) {
+  if (start === windowStart) return GAIN_CONTROL_START_OFFSET
+  if (end === windowEnd) return GAIN_CONTROL_SPAN_OFFSET_16
   const span = end - start - 1
   if (span >= 32) return GAIN_CONTROL_SPAN_OFFSET_32
   if (span >= 16) return GAIN_CONTROL_SPAN_OFFSET_16
@@ -333,15 +156,16 @@ function gainSpanOffset(start, end, state) {
 }
 
 /**
- * Return the irreducible syntax cost of the active gain-point set.
+ * Minimum bit change required to emit a pair of gain boundaries for a span.
  *
- * @param {i32} start
- * @param {i32} end
- * @param {PointSearchState} state
- * @returns {i32}
+ * @param {i32} start Open interval start.
+ * @param {i32} end Open interval end.
+ * @param {i32} windowStart Bridge window start sentinel.
+ * @param {i32} windowEnd Bridge window end sentinel.
+ * @returns {i32} Minimum bit threshold.
  */
-function gainMinimumBits(start, end, state) {
-  if (start === state.windowStart || end === state.windowEnd) return 1
+function gainMinimumBits(start, end, windowStart, windowEnd) {
+  if (start === windowStart || end === windowEnd) return 1
   const span = end - start - 1
   if (span >= 12) return 1
   if (span >= 8) return 2
@@ -350,1436 +174,424 @@ function gainMinimumBits(start, end, state) {
 }
 
 /**
- * Wrap a gain index into the six-bit syntax domain.
+ * Recursively split one open interval `(start, end)` around its highest peak,
+ * accumulating delta gain events that land inside `targetGroup` (`0` or `1`).
  *
- * @param {i32} index
- * @returns {i32}
+ * @param {Float32Array} peaks 64-block peak array across two adjacent frames.
+ * @param {i32} start Open interval start index.
+ * @param {i32} end Open interval end index.
+ * @param {i32} windowStart Bridge window start sentinel.
+ * @param {i32} windowEnd Bridge window end sentinel.
+ * @param {number} parentLevel Enclosing peak magnitude.
+ * @param {i32} startBudget0 Remaining release bits in group 0.
+ * @param {i32} startBudget1 Remaining release bits in group 1.
+ * @param {i32} endBudget0 Remaining attack bits in group 0.
+ * @param {i32} endBudget1 Remaining attack bits in group 1.
+ * @param {number} boundaryBias Boundary threshold shift.
+ * @param {number} interiorBias Interior threshold shift.
+ * @param {i32} targetGroup Which 32-block half (`0` or `1`) to accumulate.
+ * @param {Int32Array} deltas 32-block delta accumulator for `targetGroup`.
  */
-function wrapGainIndex(index) {
-  if (index < 0) {
-    const base = (index + 0x1f) & ~0x1f
-    return index - base
-  }
-  return index & 0x1f
-}
-
-/**
- * Populate one arena entry from a detected gain event and reset all graph links.
- *
- * @param {GainPointWorkEntry} entry
- * @param {i32} pointCount
- * @param {i32} index
- * @param {i32} step
- * @param {i32} delta
- */
-function initializeGainPointEntry(entry, pointCount, index, step, delta) {
-  entry.disabled = 0
-  entry.spanCost = 0
-  entry.pointCount = pointCount
-  entry.index = wrapGainIndex(index)
-  entry.step = step
-  entry.delta = delta
-  entry.hasLink = 0
-}
-
-/**
- * Connect adjacent gain-point entries in both active and index order.
- *
- * @param {GainPointWorkArena} arena
- * @param {i32} startEntry
- * @param {i32} endEntry
- * @param {i32} startGroup
- * @param {i32} endGroup
- * @param {i32} startIndex
- * @param {i32} endIndex
- */
-function linkGainPointPair(
-  arena,
-  startEntry,
-  endEntry,
-  startGroup,
-  endGroup,
-  startIndex,
-  endIndex
+function splitPeakInterval(
+  peaks,
+  start,
+  end,
+  windowStart,
+  windowEnd,
+  parentLevel,
+  startBudget0,
+  startBudget1,
+  endBudget0,
+  endBudget1,
+  boundaryBias,
+  interiorBias,
+  targetGroup,
+  deltas
 ) {
-  const start = arena.entries[startEntry]
-  start.hasLink = 1
-  start.linkGroupDelta = endGroup - startGroup
-  start.linkIndex = endIndex
-  const end = arena.entries[endEntry]
-  end.hasLink = 1
-  end.linkGroupDelta = startGroup - endGroup
-  end.linkIndex = startIndex
-}
+  if (end <= start + 1) return
 
-/**
- * Derive the sample span influenced by one gain point and its neighbors.
- *
- * @param {PointSearchState} destination
- * @param {GainIndexOrder} order
- * @param {GainPointSpan} span Reusable destination for the derived bounds.
- * @returns {GainPointSpan} The populated span destination.
- */
-function computePointSpan(destination, order, span) {
-  const index = orderIndex(order, destination.indexPosition)
-  const start = destination.start
-  const end = destination.end
-  let skip = 0
-  if (index > start + 4 || start === destination.windowStart) {
-    if (index !== start + 1) destination.expansions |= EXPAND_BEFORE
-  } else {
-    destination.expansions &= ~EXPAND_BEFORE
-    skip = index - start - 1
-  }
-  if (end > index + 4 || end === destination.windowEnd) {
-    if (end !== index + 1) destination.expansions |= EXPAND_AFTER
-  } else {
-    destination.expansions &= ~EXPAND_AFTER
-    skip += end - index - 1
-  }
-  span.index = index
-  span.start = start
-  span.end = end
-  span.startGroup = gainIndexGroup(start + 1)
-  span.endGroup = gainIndexGroup(end - 1)
-  span.skip = skip
-  return span
-}
-
-/**
- * Return the syntax cost contributed by one gain-point boundary.
- *
- * @param {PointSearchState} state
- * @param {i32} boundary
- * @param {i32} group
- * @returns {i32}
- * @nativeUnchecked Boundary selectors and history groups are zero or one.
- */
-function boundaryBits(state, boundary, group) {
-  return boundary === BOUNDARY_START
-    ? state.boundaryStart[group]
-    : state.boundaryEnd[group]
-}
-
-/**
- * Accumulate the syntax cost introduced by a gain-point boundary.
- *
- * @param {PointSearchState} state
- * @param {i32} boundary
- * @param {i32} group
- * @param {i32} bits
- * @nativeUnchecked Boundary selectors and history groups are zero or one.
- */
-function addBoundaryBits(state, boundary, group, bits) {
-  if (boundary === BOUNDARY_START) state.boundaryStart[group] += bits
-  else state.boundaryEnd[group] += bits
-}
-
-/**
- * Recompute the retained gain-point count and exact syntax budget.
- *
- * @param {GainDetectionBand} history
- * @param {PointSearchState} source
- * @param {GainIndexOrder} order
- * @param {PointSearchState} destination
- * @param {GainPointSpan} span Derived sample and group bounds.
- * @param {number} spanShift
- * @param {GainPointBudget} budget Reusable destination for the computed syntax cost.
- * @returns {GainPointBudget} The populated budget destination.
- */
-function computePointBudget(
-  history,
-  source,
-  order,
-  destination,
-  span,
-  spanShift,
-  budget
-) {
-  const value = history.absoluteLevelHistory[span.index]
-  const sourceIndex = orderIndex(order, source.indexPosition)
-  const sourceValue = history.absoluteLevelHistory[sourceIndex]
-  let interpolationScale = 1
-  const sourceLevel = source.value
-  let requestedBitCount = 0
-  if (sourceValue > 0 && value > 0) {
-    if (!spanTouches(span, BOUNDARY_START, destination)) {
-      interpolationScale = history.scaleHistory[span.start + 1]
-    }
-    if (!spanTouches(span, BOUNDARY_END, destination)) {
-      const endValue = history.scaleHistory[span.end]
-      if (endValue > interpolationScale) interpolationScale = endValue
-    }
-    const scaledValue = value * interpolationScale
-    if (
-      Number.isNaN(scaledValue) ||
-      Number.isNaN(sourceLevel) ||
-      scaledValue <= sourceLevel
-    ) {
-      const log2Ratio =
-        Math.log(sourceLevel / scaledValue) * GAIN_CONTROL_LOG2_E
-      requestedBitCount = saturatingInt32FromFloat(
-        log2Ratio +
-          gainSpanOffset(span.start, span.end, destination) -
-          spanShift
-      )
+  let bestIndex = start + 1
+  let bestValue = peaks[bestIndex]
+  for (let k = start + 2; k < end; k++) {
+    const v = peaks[k]
+    if (v > bestValue) {
+      bestValue = v
+      bestIndex = k
     }
   }
-  let bitCount = requestedBitCount
-  let saturationStart = false
-  let saturationEnd = false
-  for (let boundary = BOUNDARY_END; boundary >= BOUNDARY_START; boundary--) {
-    if (spanTouches(span, boundary, destination)) continue
-    const group = boundary === BOUNDARY_START ? span.startGroup : span.endGroup
-    const used = boundaryBits(destination, boundary, group)
-    const maximum = boundary === BOUNDARY_START ? 6 : 9
-    if (bitCount + used > maximum) {
-      bitCount = maximum - used
-      if (boundary === BOUNDARY_START) saturationStart = true
-      else saturationEnd = true
-    }
-  }
-  budget.requestedBitCount = requestedBitCount
-  budget.bitCount = bitCount
-  budget.saturationStart = saturationStart
-  budget.saturationEnd = saturationEnd
-  budget.value = value
-  budget.interpolationScale = interpolationScale
-  return budget
-}
 
-/**
- * Convert detected envelope events into bounded arena entries and return their active count.
- *
- * @param {GainPointSpan} span Derived sample and group bounds.
- * @param {GainPointBudget} budget Saturated syntax budget for the point.
- * @param {PointSearchState} destination
- * @param {GainPointWorkArena} arena
- * @param {Int32Array} counts
- */
-function emitGainPointEntries(span, budget, destination, arena, counts) {
-  const step = (budget.bitCount * destination.stride) | 0
-  let endEntry = GAIN_DETECTION_NO_ENTRY
-  if (!spanTouches(span, BOUNDARY_END, destination)) {
-    const endIndex = counts[span.endGroup + 1]
-    endEntry = generationSlot(span.endGroup + 1, endIndex)
-    arena.entries[endEntry].reset()
-    initializeGainPointEntry(
-      arena.entries[endEntry],
-      destination.pointCount,
-      span.end - 1,
-      step,
-      budget.bitCount
+  const touchesStart = start === windowStart
+  const touchesEnd = end === windowEnd
+  const startGroup = start + 1 > 31 ? 1 : 0
+  const endGroup = end - 1 > 31 ? 1 : 0
+
+  let requestedBits = 0
+  if (parentLevel > 0 && bestValue > 0 && bestValue <= parentLevel) {
+    const log2Ratio = Math.log(parentLevel / bestValue) * GAIN_CONTROL_LOG2_E
+    const bias = touchesStart || touchesEnd ? boundaryBias : interiorBias
+    requestedBits = Math.trunc(
+      log2Ratio + gainSpanOffset(start, end, windowStart, windowEnd) - bias
     )
-    addBoundaryBits(destination, BOUNDARY_END, span.endGroup, budget.bitCount)
-    counts[span.endGroup + 1]++
+    if (requestedBits < 0) requestedBits = 0
   }
-  if (spanTouches(span, BOUNDARY_START, destination)) {
-    destination.value = budget.value
-    return
-  }
-  const startIndex = counts[span.startGroup + 1]
-  const startEntry = generationSlot(span.startGroup + 1, startIndex)
-  arena.entries[startEntry].reset()
-  initializeGainPointEntry(
-    arena.entries[startEntry],
-    destination.pointCount,
-    span.start + 1,
-    step,
-    -budget.bitCount
-  )
-  if (endEntry !== GAIN_DETECTION_NO_ENTRY) {
-    linkGainPointPair(
-      arena,
-      startEntry,
-      endEntry,
-      span.startGroup,
-      span.endGroup,
-      counts[span.startGroup + 1],
-      counts[span.endGroup + 1] - 1
-    )
-  }
-  addBoundaryBits(destination, BOUNDARY_START, span.startGroup, budget.bitCount)
-  counts[span.startGroup + 1]++
-  destination.value = budget.value
-}
 
-/**
- * Insert one detected gain event into the arena and update its active and index orderings.
- *
- * @param {GainDetectionBand} history
- * @param {PointSearchState} source
- * @param {GainIndexOrder} order
- * @param {PointSearchState} destination
- * @param {GainPointWorkArena} arena
- * @param {Int32Array} counts
- * @param {number} spanShift
- * @param {GainDetectionScratch} scratch
- * @returns {i32}
- */
-function placeGainPoint(
-  history,
-  source,
-  order,
-  destination,
-  arena,
-  counts,
-  spanShift,
-  scratch
-) {
-  destination.copyBoundaryFrom(source)
-  const span = computePointSpan(destination, order, scratch.span)
-  const budget = computePointBudget(
-    history,
-    source,
-    order,
-    destination,
-    span,
-    spanShift,
-    scratch.budget
-  )
-  const minimum = gainMinimumBits(span.start, span.end, destination)
-  if (budget.bitCount < minimum) {
-    destination.pointCount = source.pointCount
-    if (budget.saturationStart || budget.saturationEnd) {
-      destination.value = budget.value
-    } else {
-      const value = budget.value
-      destination.value = Math.fround(
-        value + (source.value - value) / budget.interpolationScale
-      )
-    }
-  } else {
-    destination.pointCount = source.pointCount + 1
-    emitGainPointEntries(span, budget, destination, arena, counts)
-  }
-  return span.skip
-}
-
-/**
- * Resolve the first index-ordered entry represented by a sentinel node.
- *
- * @param {GainPointWorkEntry[]} sentinels
- * @param {i32} sentinel
- * @returns {i32}
- */
-function sentinelNextByIndex(sentinels, sentinel) {
-  return sentinels[sentinel].nextByIndex
-}
-
-/**
- * Update the sentinel link that anchors the index-ordered gain-point list.
- *
- * @param {GainPointWorkEntry[]} sentinels
- * @param {i32} sentinel
- * @param {i32} target
- */
-function setSentinelNextByIndex(sentinels, sentinel, target) {
-  sentinels[sentinel].nextByIndex = target
-}
-
-/**
- * Resolve the first active entry represented by a sentinel node.
- *
- * @param {GainPointWorkEntry[]} sentinels
- * @param {i32} sentinel
- * @returns {i32}
- */
-function sentinelNextActive(sentinels, sentinel) {
-  return sentinels[sentinel].nextActive
-}
-
-/**
- * Update the sentinel link that anchors the active gain-point list.
- *
- * @param {GainPointWorkEntry[]} sentinels
- * @param {i32} sentinel
- * @param {i32} target
- */
-function setSentinelNextActive(sentinels, sentinel, target) {
-  sentinels[sentinel].nextActive = target
-}
-
-/**
- * Link every enabled gain point in chronological active order.
- *
- * @param {GainPointWorkArena} arena
- * @param {number} generation
- * @param {number} count
- * @returns {number}
- */
-function buildActiveList(arena, generation, count) {
-  let activeHead = GAIN_DETECTION_NO_ENTRY
-  for (let index = 0; index < count; index++) {
-    const entry = generationSlot(generation, index)
-    arena.setNextActive(entry, activeHead)
-    activeHead = entry
-  }
-  return activeHead
-}
-
-/**
- * Insert a gain point into stable index order while retaining the active ordering.
- *
- * @param {GainPointWorkArena} arena
- * @param {GainPointWorkEntry[]} sentinels
- * @param {number} sentinel
- * @param {number} tail
- * @param {number} entry
- * @returns {number}
- */
-function insertByIndex(arena, sentinels, sentinel, tail, entry) {
-  let previousIsSentinel = true
-  let previous = GAIN_DETECTION_NO_ENTRY
-  let next = sentinelNextByIndex(sentinels, sentinel)
-  const indexKey = arena.entries[entry].index
-  if (
-    next !== GAIN_DETECTION_NO_ENTRY &&
-    indexKey < arena.entries[next].index
-  ) {
-    for (;;) {
-      previousIsSentinel = false
-      previous = next
-      next = arena.nextByIndex(previous)
-      if (
-        next === GAIN_DETECTION_NO_ENTRY ||
-        indexKey >= arena.entries[next].index
-      )
-        break
+  let bitCount = requestedBits
+  let saturated = false
+  if (!touchesEnd) {
+    const remEnd = endGroup === 0 ? endBudget0 : endBudget1
+    if (bitCount > remEnd) {
+      bitCount = remEnd
+      saturated = true
     }
   }
-  if (arena.entries[entry].delta < 0) {
-    while (
-      next !== GAIN_DETECTION_NO_ENTRY &&
-      indexKey === arena.entries[next].index &&
-      arena.entries[entry].pointCount >>> 0 <
-        arena.entries[next].pointCount >>> 0
-    ) {
-      previousIsSentinel = false
-      previous = next
-      next = arena.nextByIndex(previous)
-    }
-  } else {
-    while (
-      next !== GAIN_DETECTION_NO_ENTRY &&
-      indexKey === arena.entries[next].index &&
-      arena.entries[next].pointCount >>> 0 <
-        arena.entries[entry].pointCount >>> 0
-    ) {
-      previousIsSentinel = false
-      previous = next
-      next = arena.nextByIndex(previous)
+  if (!touchesStart) {
+    const remStart = startGroup === 0 ? startBudget0 : startBudget1
+    if (bitCount > remStart) {
+      bitCount = remStart
+      saturated = true
     }
   }
-  arena.setNextByIndex(entry, next)
-  arena.setPreviousByIndex(
-    entry,
-    previousIsSentinel ? GAIN_DETECTION_NO_ENTRY : previous
-  )
-  if (next !== GAIN_DETECTION_NO_ENTRY) arena.setPreviousByIndex(next, entry)
-  else tail = entry
-  if (previousIsSentinel) setSentinelNextByIndex(sentinels, sentinel, entry)
-  else arena.setNextByIndex(previous, entry)
-  return tail
-}
 
-/**
- * Link every gain point in stable gain-index order for duplicate and merge searches.
- *
- * @param {GainPointWorkArena} arena
- * @param {GainPointWorkEntry[]} sentinels
- * @param {number} sentinel
- * @param {number} generation
- * @param {number} count
- * @returns {number}
- */
-function buildByIndexList(arena, sentinels, sentinel, generation, count) {
-  let tail = GAIN_DETECTION_NO_ENTRY
-  for (let index = 0; index < count; index++) {
-    const entry = generationSlot(generation, index)
-    if (arena.entries[entry].disabled !== 0) continue
-    tail = insertByIndex(arena, sentinels, sentinel, tail, entry)
-  }
-  return tail
-}
+  const minBits = gainMinimumBits(start, end, windowStart, windowEnd)
+  let nextLevel = parentLevel
+  let sb0 = startBudget0
+  let sb1 = startBudget1
+  let eb0 = endBudget0
+  let eb1 = endBudget1
 
-/**
- * Count equal gain-point keys while traversing the reverse ordering.
- *
- * @param {GainPointWorkArena} arena
- * @param {number} tail
- * @returns {number}
- */
-function duplicateKeyCountReverse(arena, tail) {
-  if (tail === GAIN_DETECTION_NO_ENTRY) return 0
-  let count = 0
-  let previous = tail
-  let entry = arena.previousByIndex(tail)
-  while (entry !== GAIN_DETECTION_NO_ENTRY) {
-    if (arena.entries[entry].index === arena.entries[previous].index) count++
-    previous = entry
-    entry = arena.previousByIndex(entry)
-  }
-  return count
-}
-
-/**
- * Build reverse cumulative delta costs for merge-candidate scoring.
- *
- * @param {GainPointWorkArena} arena
- * @param {number} tail
- * @param {Int32Array} sums
- * @returns {Int32Array}
- */
-function fillDeltaSumsReverse(arena, tail, sums) {
-  sums.fill(0)
-  let entry = tail
-  while (entry !== GAIN_DETECTION_NO_ENTRY) {
-    const key = arena.entries[entry].index
-    if (key >>> 0 < GAIN_WINDOW_BLOCKS) {
-      sums[key] += arena.entries[entry].delta
-    }
-    entry = arena.previousByIndex(entry)
-  }
-  return sums
-}
-
-/**
- * Collect nonzero gain-envelope deltas and their locations into fixed event arrays.
- *
- * @param {GainPointWorkArena} arena
- * @param {number} head
- * @param {Int32Array} locations
- * @param {Int32Array} deltas
- * @returns {number}
- */
-function collectDeltaEvents(arena, head, locations, deltas) {
-  let count = 0
-  let entry = head
-  while (entry !== GAIN_DETECTION_NO_ENTRY) {
-    if (count >= locations.length) {
-      throw new Error('ATRAC3plus gain by-index chain exceeds its arena')
-    }
-    locations[count] = arena.entries[entry].index
-    deltas[count] = arena.entries[entry].delta
-    count++
-    entry = arena.nextByIndex(entry)
-  }
-  return count
-}
-
-/**
- * Find the next entry whose gain-point index differs from the current run.
- *
- * @param {GainPointWorkArena} arena
- * @param {number} entry
- * @param {number} direction
- * @returns {number}
- */
-function distinctIndexBy(arena, entry, direction) {
-  const index = arena.entries[entry].index
-  let adjacent =
-    direction > 0 ? arena.nextByIndex(entry) : arena.previousByIndex(entry)
-  while (
-    adjacent !== GAIN_DETECTION_NO_ENTRY &&
-    arena.entries[adjacent].index === index
-  ) {
-    adjacent =
-      direction > 0
-        ? arena.nextByIndex(adjacent)
-        : arena.previousByIndex(adjacent)
-  }
-  return adjacent
-}
-
-/**
- * Append a reduction candidate only when its gain-point pair is not already present.
- *
- * @param {GainMergeFrontier} frontier
- * @param {number} cost
- * @param {number} first
- * @param {number} second
- */
-function pushUniqueCandidate(frontier, cost, first, second) {
-  for (let index = 0; index < frontier.length; index++) {
-    if (
-      frontier.cost[index] === cost &&
-      frontier.first[index] === first &&
-      frontier.second[index] === second
-    ) {
-      return
-    }
-  }
-  if (frontier.length >= 4) {
-    throw new Error('ATRAC3plus merge frontier exceeded fixed capacity')
-  }
-  const index = frontier.length
-  frontier.length = index + 1
-  frontier.cost[index] = cost
-  frontier.first[index] = first
-  frontier.second[index] = second
-}
-
-/**
- * Evaluate one gain-point merge and retain it only if it improves the current reduction choice.
- *
- * @param {GainPointWorkArena} arena
- * @param {number} source
- * @param {number} target
- * @param {number} direction
- * @param {number} linkedTarget
- * @param {Int32Array} deltaSums
- * @param {number} baseline
- * @param {GainMergeFrontier} frontier
- */
-function considerMergeCandidate(
-  arena,
-  source,
-  target,
-  direction,
-  linkedTarget,
-  deltaSums,
-  baseline,
-  frontier
-) {
-  if (target === GAIN_DETECTION_NO_ENTRY) return
-  const targetDelta = arena.entries[target].delta
-  if (direction > 0 ? targetDelta <= 0 : targetDelta >= 0) return
-  let higher = source
-  let lower = target
-  if (arena.entries[higher].index < arena.entries[lower].index) {
-    const swap = higher
-    higher = lower
-    lower = swap
-  }
-  const first = direction > 0 ? lower : higher
-  const second = direction > 0 ? higher : lower
-  const targetIndex = arena.entries[second].index
-  const distance = Math.abs(arena.entries[first].index - targetIndex)
-  const spanBase =
-    linkedTarget === second
-      ? arena.entries[second].linkIndex
-      : arena.entries[second].spanCost
-  const span = spanBase + distance
-  if (span >>> 0 >= 2) return
-  const cost =
-    (distance * deltaSums[targetIndex] * (direction > 0 ? 2 : -2)) >>> 0
-  if (cost < baseline) pushUniqueCandidate(frontier, cost, first, second)
-}
-
-/**
- * Generate every legal predecessor/successor merge involving one active gain point.
- *
- * @param {GainPointWorkArena} arena
- * @param {number} entry
- * @param {number} baseline
- * @param {Int32Array} deltaSums
- * @param {GainMergeFrontier} frontier
- * @returns {GainMergeFrontier}
- */
-function mergeCandidatesForEntry(arena, entry, baseline, deltaSums, frontier) {
-  frontier.length = 0
-  const direction = arena.entries[entry].delta >= 0 ? 1 : -1
-  considerMergeCandidate(
-    arena,
-    entry,
-    distinctIndexBy(arena, entry, 1),
-    direction,
-    GAIN_DETECTION_NO_ENTRY,
-    deltaSums,
-    baseline,
-    frontier
-  )
-  considerMergeCandidate(
-    arena,
-    entry,
-    distinctIndexBy(arena, entry, -1),
-    direction,
-    GAIN_DETECTION_NO_ENTRY,
-    deltaSums,
-    baseline,
-    frontier
-  )
-  const anchor = arena.entries[entry]
-  if (anchor.hasLink !== 0 && anchor.linkGroupDelta === 0) {
-    const linked = GAIN_DETECTION_GROUP_ENTRIES + anchor.linkIndex
-    const linkedDirection = -direction
-    considerMergeCandidate(
-      arena,
-      linked,
-      distinctIndexBy(arena, linked, 1),
-      linkedDirection,
-      linked,
-      deltaSums,
-      baseline,
-      frontier
-    )
-    considerMergeCandidate(
-      arena,
-      linked,
-      distinctIndexBy(arena, linked, -1),
-      linkedDirection,
-      linked,
-      deltaSums,
-      baseline,
-      frontier
-    )
-  }
-  return frontier
-}
-
-/**
- * Resolve the active gain point paired with one merge candidate.
- *
- * @param {GainPointWorkArena} arena
- * @param {number} entry
- * @returns {number}
- */
-function linkedPartner(arena, entry) {
-  const point = arena.entries[entry]
-  return point.hasLink !== 0
-    ? (1 + point.linkGroupDelta) * GAIN_DETECTION_GROUP_ENTRIES +
-        point.linkIndex
-    : GAIN_DETECTION_NO_ENTRY
-}
-
-/**
- * Snapshot the unreduced gain envelope used to measure every merge candidate consistently.
- *
- * @param {GainDetectionScratch} scratch
- * @param {Float32Array} amplitudes
- */
-function prepareReductionReference(scratch, amplitudes) {
-  if (!scratch.referencePrepared) {
-    prepareGainEnvelopeReference(
-      scratch.idealDeltaSums,
-      amplitudes,
-      REDUCTION_LEVEL_FLOOR,
-      REDUCTION_LEVEL_CEILING,
-      scratch.envelope
-    )
-    scratch.referencePrepared = true
-  }
-  reconstructGainDeltaLevels(
-    scratch.deltaSums,
-    -2147483648,
-    2147483647,
-    scratch.envelope.currentRawLevels
-  )
-}
-
-/**
- * Evaluate merge candidate against the retained candidate metrics inside the fixed-capacity gain-point detector and reduction graph.
- *
- * @param {GainPointWorkArena} arena
- * @param {number} first
- * @param {number} second
- * @param {Int32Array} deltaSums
- * @param {GainEnvelopeScratch} envelope
- * @returns {number}
- */
-function scoreMergeCandidate(arena, first, second, deltaSums, envelope) {
-  const source = arena.entries[first].index
-  const target = arena.entries[second].index
-  const movedDelta = deltaSums[source]
-  return source < target
-    ? scoreGainLevelAdjustment(
-        envelope,
-        envelope.currentRawLevels,
-        source + 1,
-        target,
-        movedDelta,
-        REDUCTION_LEVEL_FLOOR,
-        REDUCTION_LEVEL_CEILING
-      )
-    : scoreGainLevelAdjustment(
-        envelope,
-        envelope.currentRawLevels,
-        target + 1,
-        source,
-        -movedDelta,
-        REDUCTION_LEVEL_FLOOR,
-        REDUCTION_LEVEL_CEILING
-      )
-}
-
-/**
- * Choose the legal gain-point merge with the best retained reduction score.
- *
- * @param {GainPointWorkArena} arena
- * @param {GainMergeFrontier} frontier
- * @param {GainDetectionScratch} scratch
- * @param {Float32Array} amplitudes
- * @param {GainReductionCandidate} output
- * @returns {boolean}
- */
-function selectMergeCandidate(arena, frontier, scratch, amplitudes, output) {
-  if (frontier.length === 0) return false
-  let selected = 0
-  if (frontier.length > 1) {
-    prepareReductionReference(scratch, amplitudes)
-    let lowest = Number.POSITIVE_INFINITY
-    for (let index = 0; index < frontier.length; index++) {
-      let score = scoreMergeCandidate(
-        arena,
-        frontier.first[index],
-        frontier.second[index],
-        scratch.deltaSums,
-        scratch.envelope
-      )
-      if (!Number.isFinite(score)) score = Number.POSITIVE_INFINITY
-      if (score < lowest) {
-        lowest = score
-        selected = index
+  if (bitCount >= minBits) {
+    if (!touchesEnd) {
+      if (endGroup === targetGroup) {
+        deltas[(end - 1) & 31] += bitCount
       }
+      if (endGroup === 0) eb0 -= bitCount
+      else eb1 -= bitCount
     }
-  }
-  output.cost = frontier.cost[selected]
-  output.first = frontier.first[selected]
-  output.second = frontier.second[selected]
-  return true
-}
-
-/**
- * Restrict merge probing to the gain-point interval affected by the current edit.
- *
- * @param {GainPointWorkArena} arena
- * @param {GainProbeSet} probes
- * @param {number} start
- * @param {number} end
- * @param {GainDetectionScratch} scratch
- * @param {Float32Array} amplitudes
- * @returns {number}
- */
-function selectProbeRange(arena, probes, start, end, scratch, amplitudes) {
-  let legalCount = 0
-  let firstLegal = GAIN_DETECTION_NO_ENTRY
-  for (let index = start; index < end; index++) {
-    if (probes.hasCandidate[index]) {
-      if (firstLegal === GAIN_DETECTION_NO_ENTRY) firstLegal = index
-      legalCount++
-    }
-  }
-  if (legalCount <= 1) return firstLegal
-  prepareReductionReference(scratch, amplitudes)
-  let selected = GAIN_DETECTION_NO_ENTRY
-  let lowest = Number.POSITIVE_INFINITY
-  for (let index = start; index < end; index++) {
-    if (!probes.hasCandidate[index]) continue
-    let score = scoreMergeCandidate(
-      arena,
-      probes.first[index],
-      probes.second[index],
-      scratch.deltaSums,
-      scratch.envelope
-    )
-    if (!Number.isFinite(score)) score = Number.POSITIVE_INFINITY
-    if (selected === GAIN_DETECTION_NO_ENTRY || score < lowest) {
-      lowest = score
-      selected = index
-    }
-  }
-  return selected
-}
-
-/**
- * Choose whether the next reduction step merges, disables, or retains a gain point.
- *
- * @param {GainPointWorkArena} arena
- * @param {GainPointWorkEntry[]} sentinels
- * @param {number} activeHead
- * @param {Float32Array} amplitudes
- * @param {GainDetectionScratch} scratch
- * @returns {GainReductionAction}
- */
-function selectReductionAction(
-  arena,
-  sentinels,
-  activeHead,
-  amplitudes,
-  scratch
-) {
-  const baseline = (arena.entries[activeHead].step << 2) >>> 0
-  const probes = scratch.probes
-  probes.length = 0
-  probes.hasCandidate.fill(0)
-  let entry = sentinelNextActive(sentinels, 1)
-  /** @type {GainReductionCandidate} */
-  const selectedCandidate = { cost: 0, first: 0, second: 0 }
-  while (
-    entry !== GAIN_DETECTION_NO_ENTRY &&
-    probes.length < GAIN_DETECTION_GROUP_ENTRIES
-  ) {
-    let recentPartner = false
-    for (let index = 0; index < probes.length; index++) {
-      if (linkedPartner(arena, probes.entry[index]) === entry) {
-        recentPartner = true
-        break
+    if (!touchesStart) {
+      if (startGroup === targetGroup) {
+        deltas[(start + 1) & 31] -= bitCount
       }
+      if (startGroup === 0) sb0 -= bitCount
+      else sb1 -= bitCount
     }
-    if (recentPartner) {
-      entry = arena.nextActive(entry)
-      continue
-    }
-    const index = probes.length
-    probes.length = index + 1
-    probes.entry[index] = entry
-    const frontier = mergeCandidatesForEntry(
-      arena,
-      entry,
-      baseline,
-      scratch.deltaSums,
-      scratch.frontier
-    )
-    if (
-      selectMergeCandidate(
-        arena,
-        frontier,
-        scratch,
-        amplitudes,
-        selectedCandidate
-      )
-    ) {
-      probes.hasCandidate[index] = 1
-      probes.cost[index] = selectedCandidate.cost
-      probes.first[index] = selectedCandidate.first
-      probes.second[index] = selectedCandidate.second
-    }
-    entry = arena.nextActive(entry)
+    nextLevel = bestValue
+  } else if (saturated) {
+    nextLevel = bestValue
   }
-  if (entry !== GAIN_DETECTION_NO_ENTRY) {
-    throw new Error('ATRAC3plus reduction frontier exceeded arena capacity')
-  }
-  const localEnd = Math.min(probes.length, 4)
-  let selected = selectProbeRange(
-    arena,
-    probes,
-    0,
-    localEnd,
-    scratch,
-    amplitudes
-  )
-  if (selected === GAIN_DETECTION_NO_ENTRY) {
-    selected = selectProbeRange(
-      arena,
-      probes,
-      localEnd,
-      probes.length,
-      scratch,
-      amplitudes
+
+  if (bestIndex > start + 4 || (touchesStart && bestIndex > start + 1)) {
+    splitPeakInterval(
+      peaks,
+      start,
+      bestIndex,
+      windowStart,
+      windowEnd,
+      nextLevel,
+      sb0,
+      sb1,
+      eb0,
+      eb1,
+      boundaryBias,
+      interiorBias,
+      targetGroup,
+      deltas
     )
   }
-  const action = scratch.action
-  if (selected === GAIN_DETECTION_NO_ENTRY) {
-    action.merge = false
-    action.entry = activeHead
-  } else {
-    action.merge = true
-    action.cost = probes.cost[selected]
-    action.first = probes.first[selected]
-    action.second = probes.second[selected]
-  }
-  return action
-}
-
-/**
- * Measure the contiguous run of entries that share one gain-point index.
- *
- * @param {GainPointWorkArena} arena
- * @param {number} entry
- * @returns {object} Detection result.
- */
-function duplicateIndexRun(arena, entry) {
-  const key = arena.entries[entry].index
-  let count = 1
-  let tail = entry
-  let next = arena.nextByIndex(entry)
-  while (
-    next !== GAIN_DETECTION_NO_ENTRY &&
-    arena.entries[next].index === key
-  ) {
-    count++
-    tail = next
-    next = arena.nextByIndex(next)
-  }
-  let previous = arena.previousByIndex(entry)
-  while (
-    previous !== GAIN_DETECTION_NO_ENTRY &&
-    arena.entries[previous].index === key
-  ) {
-    count++
-    previous = arena.previousByIndex(previous)
-  }
-  return { count, tail }
-}
-
-/**
- * Remove one gain-point entry from the active linked list without disturbing index order.
- *
- * @param {GainPointWorkArena} arena
- * @param {GainPointWorkEntry[]} sentinels
- * @param {number} activeHead
- * @param {number} entry
- * @returns {GainActiveRemoval|null}
- */
-function unlinkActiveEntry(arena, sentinels, activeHead, entry) {
-  let previousIsSentinel = true
-  let previous = GAIN_DETECTION_NO_ENTRY
-  let current = activeHead
-  while (current !== GAIN_DETECTION_NO_ENTRY && current !== entry) {
-    previousIsSentinel = false
-    previous = current
-    current = arena.nextActive(current)
-  }
-  if (current === GAIN_DETECTION_NO_ENTRY) return null
-  const next = arena.nextActive(entry)
-  if (previousIsSentinel) setSentinelNextActive(sentinels, 1, next)
-  else arena.setNextActive(previous, next)
-  return { previousIsSentinel, previous, next }
-}
-
-/**
- * Reinsert an edited gain point by scanning forward from its prior active position.
- *
- * @param {GainPointWorkArena} arena
- * @param {GainPointWorkEntry[]} sentinels
- * @param {number} entry
- * @param {GainActiveRemoval} removal
- */
-function reinsertActiveForward(arena, sentinels, entry, removal) {
-  if (
-    removal.next !== GAIN_DETECTION_NO_ENTRY &&
-    arena.entries[entry].step >>> 0 > arena.entries[removal.next].step >>> 0
-  ) {
-    let insertAfter = removal.next
-    let insertBefore = arena.nextActive(removal.next)
-    while (
-      insertBefore !== GAIN_DETECTION_NO_ENTRY &&
-      arena.entries[insertBefore].step >>> 0 < arena.entries[entry].step >>> 0
-    ) {
-      insertAfter = insertBefore
-      insertBefore = arena.nextActive(insertBefore)
-    }
-    arena.setNextActive(entry, insertBefore)
-    arena.setNextActive(insertAfter, entry)
-  } else {
-    arena.setNextActive(entry, removal.next)
-    if (removal.previousIsSentinel) {
-      setSentinelNextActive(sentinels, 1, entry)
-    } else {
-      arena.setNextActive(removal.previous, entry)
-    }
-  }
-}
-
-/**
- * Reinsert an edited gain point from the stable active-list head after its order changes.
- *
- * @param {GainPointWorkArena} arena
- * @param {GainPointWorkEntry[]} sentinels
- * @param {number} activeHead
- * @param {number} entry
- */
-function reinsertActiveFromStableHead(arena, sentinels, activeHead, entry) {
-  let previousIsSentinel = true
-  let previous = GAIN_DETECTION_NO_ENTRY
-  let next = activeHead
-  while (
-    next !== GAIN_DETECTION_NO_ENTRY &&
-    arena.entries[next].step >>> 0 < arena.entries[entry].step >>> 0
-  ) {
-    previousIsSentinel = false
-    previous = next
-    next = arena.nextActive(next)
-  }
-  arena.setNextActive(entry, next)
-  if (previousIsSentinel) setSentinelNextActive(sentinels, 1, entry)
-  else arena.setNextActive(previous, entry)
-}
-
-/**
- * Apply the selected gain-point merge and repair both linked-list orderings.
- *
- * @param {GainPointWorkArena} arena
- * @param {GainPointWorkEntry[]} sentinels
- * @param {Int32Array} duplicateCounts
- * @param {Int32Array} deltaSums
- * @param {number} activeHead
- * @param {GainReductionAction} action
- */
-function applyMergeCandidate(
-  arena,
-  sentinels,
-  duplicateCounts,
-  deltaSums,
-  activeHead,
-  action
-) {
-  const keyA = arena.entries[action.first].index
-  const keyB = arena.entries[action.second].index
-  const stepDelta = arena.entries[action.first].step
-  const absoluteSpan = Math.abs(keyA - keyB)
-  const costBits = arena.entries[action.first].spanCost
-  const runA = duplicateIndexRun(arena, action.first)
-  const runB = duplicateIndexRun(arena, action.second)
-  let entry = runA.tail
-  for (let count = 0; count < runA.count; count++) {
-    deltaSums[arena.entries[entry].index] -= arena.entries[entry].delta
-    arena.entries[entry].spanCost = absoluteSpan + costBits
-    arena.entries[entry].index = keyB
-    arena.entries[entry].step += stepDelta
-    deltaSums[keyB] += arena.entries[entry].delta
-    const removal = unlinkActiveEntry(arena, sentinels, activeHead, entry)
-    if (removal) reinsertActiveForward(arena, sentinels, entry, removal)
-    entry = arena.previousByIndex(entry)
-    if (entry === GAIN_DETECTION_NO_ENTRY) break
-  }
-  entry = runB.tail
-  for (let count = 0; count < runB.count; count++) {
-    arena.entries[entry].step += stepDelta
-    arena.entries[entry].spanCost = absoluteSpan + costBits
-    if (unlinkActiveEntry(arena, sentinels, activeHead, entry)) {
-      reinsertActiveFromStableHead(arena, sentinels, activeHead, entry)
-    }
-    entry = arena.previousByIndex(entry)
-    if (entry === GAIN_DETECTION_NO_ENTRY) break
-  }
-  duplicateCounts[GAIN_DETECTION_CURRENT]++
-}
-
-/**
- * Remove a gain point from reduction consideration while retaining its arena storage.
- *
- * @param {GainPointWorkArena} arena
- * @param {GainPointWorkEntry[]} sentinels
- * @param {Int32Array} disabledCounts
- * @param {number} activeHead
- * @param {number} entry
- */
-function disableReductionEntry(
-  arena,
-  sentinels,
-  disabledCounts,
-  activeHead,
-  entry
-) {
-  const point = arena.entries[entry]
-  if (point.hasLink !== 0) {
-    const index = point.linkIndex >>> 0
-    const generation = point.linkGroupDelta + 1
-    if (
-      index < GAIN_DETECTION_GROUP_ENTRIES &&
-      generation >= 0 &&
-      generation < 3
-    ) {
-      disabledCounts[generation]++
-    }
-  }
-  point.disabled = 1
-  disabledCounts[GAIN_DETECTION_CURRENT]++
-  const previous = arena.previousByIndex(entry)
-  const next = arena.nextByIndex(entry)
-  if (next !== GAIN_DETECTION_NO_ENTRY) arena.setPreviousByIndex(next, previous)
-  if (previous !== GAIN_DETECTION_NO_ENTRY) arena.setNextByIndex(previous, next)
-  else setSentinelNextByIndex(sentinels, 1, next)
-  unlinkActiveEntry(arena, sentinels, activeHead, entry)
-}
-
-/**
- * Iteratively merge or disable gain points until the record satisfies its syntax budget.
- *
- * @param {GainPointWorkArena} arena
- * @param {GainPointWorkEntry[]} sentinels
- * @param {Int32Array} pointCounts
- * @param {Int32Array} duplicateCounts
- * @param {Int32Array} disabledCounts
- * @param {number} activeHead
- * @param {Float32Array} amplitudes
- * @param {GainDetectionScratch} scratch
- */
-function reduceGainPoints(
-  arena,
-  sentinels,
-  pointCounts,
-  duplicateCounts,
-  disabledCounts,
-  activeHead,
-  amplitudes,
-  scratch
-) {
-  scratch.idealDeltaSums.set(scratch.deltaSums)
-  scratch.referencePrepared = false
-  while (
-    activeHead !== GAIN_DETECTION_NO_ENTRY &&
-    pointCounts[GAIN_DETECTION_CURRENT] -
-      duplicateCounts[GAIN_DETECTION_CURRENT] -
-      disabledCounts[GAIN_DETECTION_CURRENT] >
-      7
-  ) {
-    const action = selectReductionAction(
-      arena,
-      sentinels,
-      activeHead,
-      amplitudes,
-      scratch
+  if (end > bestIndex + 4 || (touchesEnd && end > bestIndex + 1)) {
+    splitPeakInterval(
+      peaks,
+      bestIndex,
+      end,
+      windowStart,
+      windowEnd,
+      nextLevel,
+      sb0,
+      sb1,
+      eb0,
+      eb1,
+      boundaryBias,
+      interiorBias,
+      targetGroup,
+      deltas
     )
-    if (action.merge) {
-      applyMergeCandidate(
-        arena,
-        sentinels,
-        duplicateCounts,
-        scratch.deltaSums,
-        activeHead,
-        action
-      )
-    } else {
-      disableReductionEntry(
-        arena,
-        sentinels,
-        disabledCounts,
-        activeHead,
-        action.entry
-      )
-    }
   }
 }
 
 /**
- * Measure one subband envelope, place gain points, and reduce them to the encodable limit.
+ * Run top-down peak-interval splitting across one 64-block bridge `(first, second)`
+ * and accumulate deltas landing in `targetGroup` (`0` = first, `1` = second).
  *
- * @param {GainDetectionBand} persisted
- * @param {Float32Array} analysis
- * @param {number} spanShift
- * @param {GainDetectionScratch} scratch
- * @param {GainRecord} record
- * @returns {GainRecord}
- * @nativeUnchecked The detector owns complete history, ordering, arena and peak workspaces.
+ * @param {Float32Array} peaks 64-block peak buffer `[first(0..31), second(32..63)]`.
+ * @param {i32} firstPeakIndex Peak index in `0..31`.
+ * @param {i32} secondPeakIndex Peak index in `0..31` (for second half).
+ * @param {number} beforeEdgePeak Adjacent peak immediately before `first`.
+ * @param {number} afterEdgePeak Adjacent peak immediately after `second`.
+ * @param {number} boundaryBias Boundary threshold shift.
+ * @param {number} interiorBias Interior threshold shift.
+ * @param {i32} targetGroup Half to accumulate (`0` or `1`).
+ * @param {Int32Array} deltas 32-block delta accumulator.
  */
-function detectGainBand(persisted, analysis, spanShift, scratch, record) {
-  const state = loadBandState(persisted, scratch.bandState)
-  const measurementScratch = scratch.measurement
-  const measurement = measureGainBlockPeaks(
-    analysis,
-    scratch.absoluteLevels,
-    measurementScratch.peakResult,
-    GAIN_DETECTION_PREFIX_SAMPLES
-  )
-  const activeBlocks = measurement.activity | 0
+function analyzeBridge(
+  peaks,
+  firstPeakIndex,
+  secondPeakIndex,
+  beforeEdgePeak,
+  afterEdgePeak,
+  boundaryBias,
+  interiorBias,
+  targetGroup,
+  deltas
+) {
+  const p0 = firstPeakIndex
+  const p1 = secondPeakIndex + GAIN_WINDOW_BLOCKS
+  const firstPeak = peaks[p0]
+  const secondPeak = peaks[p1]
+  if (firstPeak <= 0 && secondPeak <= 0) return
 
-  const scaleFactors = scratch.scaleFactors
-  scaleFactors[0] = 0
-  let activity = 0
-  for (let historyBlock = 0; historyBlock < 3; historyBlock++) {
-    activity =
-      ((activity << 1) |
-        Number(
-          gainBlock4IsActive(analysis, historyBlock * GAIN_FLOATS_PER_BLOCK)
-        )) &
-      0xff
-  }
-  for (let block = 0; block < GAIN_WINDOW_BLOCKS; block++) {
-    const currentActivity = (activeBlocks >> block) & 1
-    let scale = 1
-    if ((activity | currentActivity) !== 0) {
-      scale = computeGainFlatnessScale(
-        analysis,
-        measurementScratch,
-        block * GAIN_FLOATS_PER_BLOCK
-      )
-    }
-    scaleFactors[block + 1] = scale
-    activity = ((activity << 1) | currentActivity) & 0b111
-  }
+  const windowStart = p0 - 1
+  const windowEnd = p1 + 1
+  const startBudget0 = 6 - requiredRangeBits(firstPeak, beforeEdgePeak, 6)
+  const endBudget1 = 9 - requiredRangeBits(secondPeak, afterEdgePeak, 9)
 
-  persisted.scaleHistory[63] = scaleFactors[1]
-
-  const previousPeakIndex = state.previousPeakIndex
-  const currentPeakIndex = state.currentPeakIndex
-  const nextWindowPeakIndex = currentPeakIndex + 0x20
-  /** @type {i32} */
-  let headIndex
-  /** @type {i32} */
-  let insertionStart
-  /** @type {i32} */
-  let insertionEnd
-  if (state.previousPeak < state.currentPeak) {
-    headIndex = nextWindowPeakIndex
-    insertionStart = previousPeakIndex
-    insertionEnd = nextWindowPeakIndex
+  if (firstPeak < secondPeak) {
+    splitPeakInterval(
+      peaks,
+      windowStart,
+      p1,
+      windowStart,
+      windowEnd,
+      secondPeak,
+      startBudget0,
+      6,
+      9,
+      endBudget1,
+      boundaryBias,
+      interiorBias,
+      targetGroup,
+      deltas
+    )
   } else {
-    headIndex = previousPeakIndex
-    insertionStart = previousPeakIndex + 1
-    insertionEnd = nextWindowPeakIndex + 1
+    splitPeakInterval(
+      peaks,
+      p0,
+      windowEnd,
+      windowStart,
+      windowEnd,
+      firstPeak,
+      startBudget0,
+      6,
+      9,
+      endBudget1,
+      boundaryBias,
+      interiorBias,
+      targetGroup,
+      deltas
+    )
   }
-
-  const order = buildSortedIndexOrder(
-    persisted.absoluteLevelHistory,
-    headIndex,
-    insertionStart,
-    insertionEnd,
-    measurementScratch.sortedOrder
-  )
-  let indexCount = order.length
-  const states = scratch.pointStates
-  const headPeak =
-    headIndex === previousPeakIndex ? state.previousPeak : state.currentPeak
-  const initialLevel = headPeak < 0 ? 0 : headPeak
-  const startBits = requiredGainRangeBits(
-    Math.fround(state.previousPeak),
-    Math.fround(state.previousAbsoluteLevel),
-    6
-  )
-  const endBits = requiredGainRangeBits(
-    Math.fround(state.currentPeak),
-    Math.fround(scratch.absoluteLevels[0]),
-    9
-  )
-  initializePointState(
-    states[0],
-    initialLevel,
-    previousPeakIndex - 1,
-    nextWindowPeakIndex + 1,
-    0,
-    startBits,
-    endBits,
-    headIndex === previousPeakIndex ? EXPAND_AFTER : EXPAND_BEFORE
-  )
-
-  const arena = scratch.arena
-  arena.loadPersisted(persisted)
-  if (indexCount !== 1) {
-    let sourceStateIndex = 0
-    let outputIndex = 0
-    while (outputIndex < indexCount - 1) {
-      const source = states[sourceStateIndex]
-      for (
-        let expansion = EXPAND_BEFORE;
-        expansion <= EXPAND_AFTER;
-        expansion <<= 1
-      ) {
-        if ((source.expansions & expansion) === 0) continue
-        outputIndex++
-        const destination = states[outputIndex]
-        expandPointState(source, order, expansion, destination)
-        const skip = placeGainPoint(
-          persisted,
-          source,
-          order,
-          destination,
-          arena,
-          state.pointCounts,
-          spanShift,
-          scratch
-        )
-        indexCount -= skip
-      }
-      sourceStateIndex++
-      if (outputIndex >= indexCount - 1) break
-    }
-  }
-
-  for (const sentinel of scratch.sentinels) sentinel.reset()
-  const activeHead = buildActiveList(
-    arena,
-    GAIN_DETECTION_CURRENT,
-    state.pointCounts[GAIN_DETECTION_CURRENT]
-  )
-  buildByIndexList(
-    arena,
-    scratch.sentinels,
-    GAIN_DETECTION_PREVIOUS,
-    GAIN_DETECTION_PREVIOUS,
-    state.pointCounts[GAIN_DETECTION_PREVIOUS]
-  )
-  const currentTail = buildByIndexList(
-    arena,
-    scratch.sentinels,
-    GAIN_DETECTION_CURRENT,
-    GAIN_DETECTION_CURRENT,
-    state.pointCounts[GAIN_DETECTION_CURRENT]
-  )
-  state.duplicateCounts[GAIN_DETECTION_CURRENT] = duplicateKeyCountReverse(
-    arena,
-    currentTail
-  )
-  fillDeltaSumsReverse(arena, currentTail, scratch.deltaSums)
-  state.disabledCounts[GAIN_DETECTION_NEXT] = 0
-  setSentinelNextActive(scratch.sentinels, GAIN_DETECTION_CURRENT, activeHead)
-  reduceGainPoints(
-    arena,
-    scratch.sentinels,
-    state.pointCounts,
-    state.duplicateCounts,
-    state.disabledCounts,
-    activeHead,
-    persisted.absoluteLevelHistory,
-    scratch
-  )
-
-  const eventCount = collectDeltaEvents(
-    arena,
-    sentinelNextByIndex(scratch.sentinels, GAIN_DETECTION_PREVIOUS),
-    scratch.eventLocations,
-    scratch.eventDeltas
-  )
-  record.clear()
-  writeGainRecordDeltaEnvelope(
-    record,
-    scratch.eventLocations,
-    scratch.eventDeltas,
-    eventCount,
-    REDUCTION_LEVEL_FLOOR,
-    REDUCTION_LEVEL_CEILING,
-    7,
-    false,
-    (level) => Math.max(0, Math.min(15, level + 6)),
-    scratch.envelope
-  )
-
-  commitBandState(
-    state,
-    persisted,
-    measurement.maximumIndex,
-    measurement.maximumValue,
-    scratch.absoluteLevels,
-    scaleFactors
-  )
-  arena.persistForNextFrame(persisted)
-  return record
 }
 
 /**
  * Measure the windowed energy represented by one gain-analysis interval.
  *
- * @param {Float32Array} samples
- * @returns {number}
+ * @param {Float32Array} samples Subband samples.
+ * @returns {number} Sum of squared magnitudes.
  */
 function gainEnergy(samples) {
   let sum = 0
-  for (let coefficient = 0; coefficient < 128; coefficient += 4) {
-    let group = Math.fround(samples[coefficient] * samples[coefficient])
-    group = Math.fround(
-      group + Math.fround(samples[coefficient + 1] * samples[coefficient + 1])
-    )
-    group = Math.fround(
-      group + Math.fround(samples[coefficient + 2] * samples[coefficient + 2])
-    )
-    group = Math.fround(
-      group + Math.fround(samples[coefficient + 3] * samples[coefficient + 3])
-    )
-    sum = Math.fround(sum + group)
+  for (let i = 0; i < 128; i++) {
+    sum += samples[i] * samples[i]
   }
-  return sum
+  return Math.fround(sum)
 }
 
 /**
  * Report whether adjacent gain-energy measurements stay within the stability threshold.
  *
- * @param {number} value
- * @returns {boolean}
+ * @param {number} value Adjacent channel-energy ratio.
+ * @returns {boolean} Whether the ratio is stable.
  */
 function gainEnergyRatioIsStable(value) {
   return Number.isNaN(value) || (value <= 2 && value >= 0.5)
+}
+
+/**
+ * Reduce piecewise-constant gain segments to at most `GAIN_SLOT_COUNT` coded
+ * transitions by greedily merging the lowest power-weighted error pair.
+ *
+ * @param {Float32Array} peaks Current-frame 32-block peaks.
+ * @param {Int32Array} segStarts Mutable segment start indices.
+ * @param {Int32Array} segEnds Mutable segment end indices.
+ * @param {Int32Array} segLevels Mutable segment gain levels.
+ * @param {i32} segCount Initial segment count.
+ * @returns {i32} Reduced segment count, at most `GAIN_SLOT_COUNT`.
+ */
+function reduceGainSegments(peaks, segStarts, segEnds, segLevels, segCount) {
+  while (segCount > GAIN_SLOT_COUNT) {
+    let bestIndex = 0
+    let bestLevel = segLevels[0]
+    let bestCost = Number.POSITIVE_INFINITY
+    for (let i = 0; i < segCount - 1; i++) {
+      let leftPower = 0
+      for (let b = segStarts[i]; b <= segEnds[i]; b++) {
+        const p = peaks[b]
+        leftPower += p * p
+      }
+      let rightPower = 0
+      for (let b = segStarts[i + 1]; b <= segEnds[i + 1]; b++) {
+        const p = peaks[b]
+        rightPower += p * p
+      }
+      const leftLvl = segLevels[i]
+      const rightLvl = segLevels[i + 1]
+      const diffLeft = 2 ** (leftLvl - rightLvl) - 1
+      const costUseLeft = rightPower * diffLeft * diffLeft
+      const diffRight = 2 ** (rightLvl - leftLvl) - 1
+      const costUseRight = leftPower * diffRight * diffRight
+      if (costUseLeft < bestCost) {
+        bestCost = costUseLeft
+        bestIndex = i
+        bestLevel = leftLvl
+      }
+      if (costUseRight < bestCost) {
+        bestCost = costUseRight
+        bestIndex = i
+        bestLevel = rightLvl
+      }
+    }
+    segEnds[bestIndex] = segEnds[bestIndex + 1]
+    segLevels[bestIndex] = bestLevel
+    for (let i = bestIndex + 1; i < segCount - 1; i++) {
+      segStarts[i] = segStarts[i + 1]
+      segEnds[i] = segEnds[i + 1]
+      segLevels[i] = segLevels[i + 1]
+    }
+    segCount--
+    let write = 0
+    for (let i = 0; i < segCount; i++) {
+      if (write > 0 && segLevels[i] === segLevels[write - 1]) {
+        segEnds[write - 1] = segEnds[i]
+      } else {
+        segStarts[write] = segStarts[i]
+        segEnds[write] = segEnds[i]
+        segLevels[write] = segLevels[i]
+        write++
+      }
+    }
+    segCount = write
+    while (segCount > 0 && segLevels[segCount - 1] === GAIN_UNITY_LEVEL) {
+      segCount--
+    }
+  }
+  return segCount
+}
+
+/**
+ * Detect gain breakpoints for one subband from its two adjacent peak bridges
+ * `(prev, curr)` and `(curr, next)`, reducing to at most 7 coded points.
+ *
+ * @param {EncodeAnalysisState} analysis Channel QMF analysis ring.
+ * @param {i32} band Subband index `0..15`.
+ * @param {number} spanShift Rate-dependent threshold shift.
+ * @param {GainDetectionScratch} scratch Reusable detector workspace.
+ * @param {object} record Destination gain record to overwrite.
+ * @returns {object} The populated gain record.
+ */
+function detectGainBand(analysis, band, spanShift, scratch, record) {
+  record.clear()
+  const prevSlot = analysis.bandSlots[band][0]
+  const currSlot = analysis.bandSlots[band][1]
+  const nextSlot = analysis.bandSlots[band][2]
+  const lookaheadSlot = analysis.bandSlots[band][3]
+
+  const peaks = scratch.peaks
+  const deltas = scratch.deltas
+  const levels = scratch.levels
+  const segStarts = scratch.segmentStarts
+  const segEnds = scratch.segmentEnds
+  deltas.fill(0)
+
+  const boundaryBias = spanShift + GAIN_DETECTION_BOUNDARY_BIAS
+  const interiorBias = spanShift + GAIN_DETECTION_INTERIOR_BIAS
+
+  const prevPeakIndex = measureSlotBlockPeaks(prevSlot, peaks, 0)
+  const currPeakIndex = measureSlotBlockPeaks(currSlot, peaks, 32)
+  const nextFirstPeak = blockPeak4(nextSlot, 0)
+  analyzeBridge(
+    peaks,
+    prevPeakIndex,
+    currPeakIndex,
+    0,
+    nextFirstPeak,
+    boundaryBias,
+    interiorBias,
+    1,
+    deltas
+  )
+
+  for (let i = 0; i < GAIN_WINDOW_BLOCKS; i++) {
+    peaks[i] = peaks[32 + i]
+  }
+  const nextPeakIndex = measureSlotBlockPeaks(nextSlot, peaks, 32)
+  const prevLastPeak = blockPeak4(prevSlot, 124)
+  const lookaheadFirstPeak = blockPeak4(lookaheadSlot, 0)
+  analyzeBridge(
+    peaks,
+    currPeakIndex,
+    nextPeakIndex,
+    prevLastPeak,
+    lookaheadFirstPeak,
+    boundaryBias,
+    interiorBias,
+    0,
+    deltas
+  )
+
+  let cumulative = 0
+  let anyActive = false
+  for (let block = GAIN_WINDOW_BLOCKS - 1; block >= 0; block--) {
+    cumulative += deltas[block]
+    let clamped = cumulative
+    if (clamped < GAIN_MINIMUM) clamped = GAIN_MINIMUM
+    else if (clamped > GAIN_LEVEL_MAX + GAIN_MINIMUM) {
+      clamped = GAIN_LEVEL_MAX + GAIN_MINIMUM
+    }
+    const level = GAIN_UNITY_LEVEL + clamped
+    levels[block] = level
+    if (level !== GAIN_UNITY_LEVEL) anyActive = true
+  }
+  if (!anyActive) return record
+
+  let segCount = 0
+  let runStart = 0
+  let runLevel = levels[0]
+  for (let block = 1; block < GAIN_WINDOW_BLOCKS; block++) {
+    if (levels[block] !== runLevel) {
+      segStarts[segCount] = runStart
+      segEnds[segCount] = block - 1
+      levels[segCount] = runLevel
+      segCount++
+      runStart = block
+      runLevel = levels[block]
+    }
+  }
+  segStarts[segCount] = runStart
+  segEnds[segCount] = GAIN_WINDOW_BLOCKS - 1
+  levels[segCount] = runLevel
+  segCount++
+
+  while (segCount > 0 && levels[segCount - 1] === GAIN_UNITY_LEVEL) {
+    segCount--
+  }
+  if (segCount === 0) return record
+
+  segCount = reduceGainSegments(peaks, segStarts, segEnds, levels, segCount)
+  record.entries = segCount
+  for (let i = 0; i < segCount; i++) {
+    record.locations[i] = segEnds[i]
+    record.levels[i] = levels[i]
+  }
+  normalizeGainRecord(record, ANALYSIS_GAIN_OVERFLOW_NORMALIZE_TAIL_LEVEL, true)
+  return record
 }
 
 /**
@@ -1807,12 +619,11 @@ export function detectGainRecordsRaw(
     !Number.isInteger(request?.bandCount) ||
     request.bandCount < 0 ||
     request.bandCount > GAIN_DETECTION_BANDS ||
-    !(scratch?.arena instanceof GainPointWorkArena)
+    !(scratch?.peaks instanceof Float32Array)
   ) {
     throw new RangeError('ATRAC3plus raw gain detector geometry is invalid')
   }
 
-  scratch.arena.reset()
   scratch.plan.channelCount = channelCount
   for (let channel = 0; channel < GAIN_DETECTION_MAX_CHANNELS; channel++) {
     for (let band = 0; band < GAIN_DETECTION_BANDS; band++) {
@@ -1822,10 +633,9 @@ export function detectGainRecordsRaw(
 
   for (let band = 0; band < request.bandCount; band++) {
     for (let channel = 0; channel < channelCount; channel++) {
-      analysisStates[channel].copyBandSamples(band, 500, scratch.analysisWindow)
       detectGainBand(
-        channelBlocks[channel].detection.bands[band],
-        scratch.analysisWindow,
+        analysisStates[channel],
+        band,
         request.spanShift,
         scratch,
         scratch.records[channel][band]
@@ -1833,8 +643,8 @@ export function detectGainRecordsRaw(
     }
 
     if (channelCount === 2 && band >= request.correlationStartBand) {
-      const firstEnergy = gainEnergy(analysisStates[0].bandSlots[band][2])
-      const secondEnergy = gainEnergy(analysisStates[1].bandSlots[band][2])
+      const firstEnergy = gainEnergy(analysisStates[0].bandSlots[band][1])
+      const secondEnergy = gainEnergy(analysisStates[1].bandSlots[band][1])
       const firstDetection = channelBlocks[0].detection
       const secondDetection = channelBlocks[1].detection
       const denominator = Math.fround(

@@ -12,15 +12,9 @@ import {
   SUBBAND_SAMPLES,
   ANALYSIS_SAMPLE_COUNT,
   BAND_STRIDE,
-  GAIN_HISTORY_SAMPLES,
-  GAIN_POINT_ENTRY_COUNT,
-  GAIN_POINT_GROUPS,
   SCALE_HISTORY_BANDS,
 } from '../core/constants.js'
-import {
-  GAIN_HISTORY_INITIAL_VALUE,
-  GAIN_POINT_FIELDS,
-} from '../core/tables.js'
+import { GAIN_HISTORY_INITIAL_VALUE } from '../core/tables.js'
 import { GainRecord } from './gain/coding.js'
 import {
   CodingUnitAllocationTransaction,
@@ -188,89 +182,14 @@ export class EncodeScaleHistory {
 }
 
 /**
- * Fixed, structure-of-arrays arena for both 64-point detector groups.
- */
-export class GainPointArena {
-  /**
-   * Allocate fixed-capacity gain-point locations and levels for one history generation.
-   */
-  constructor() {
-    for (const field of GAIN_POINT_FIELDS) {
-      this[field] = new Int32Array(GAIN_POINT_ENTRY_COUNT)
-    }
-  }
-
-  /**
-   * Copy all active gain point arena fields into caller-owned destination storage.
-   *
-   * @param {GainPointArena} destination
-   */
-  copyTo(destination) {
-    for (const field of GAIN_POINT_FIELDS) {
-      destination[field].set(this[field])
-    }
-  }
-}
-
-/**
- * Persistent gain detector history for one QMF analysis band.
- *
- * @property {i32} previousPeakIndex Previous gain-window peak position.
- * @property {i32} currentPeakIndex Current gain-window peak position.
- * @property {i32} duplicateCount Duplicate gain-point count.
+ * Persistent gain-detection stereo-energy carry for one encoded channel.
  * @nativeStable Own data descriptors and field order stay fixed after construction.
- */
-export class GainDetectionBand {
-  /**
-   * Allocate envelope histories, point arenas, and peak metadata for one analyzed gain band.
-   */
-  constructor() {
-    this.absoluteLevelHistory = new Float32Array(GAIN_HISTORY_SAMPLES)
-    this.scaleHistory = new Float32Array(GAIN_HISTORY_SAMPLES)
-    this.scaleHistory.fill(GAIN_HISTORY_INITIAL_VALUE)
-    this.previousAbsoluteLevel = 0
-    this.previousPeakIndex = 0
-    this.currentPeakIndex = 0
-    this.previousPeak = 0
-    this.currentPeak = 0
-    this.pointCounts = new Uint32Array(GAIN_POINT_GROUPS)
-    this.disabledCounts = new Uint32Array(GAIN_POINT_GROUPS)
-    this.duplicateCount = 0
-    this.points = new GainPointArena()
-  }
-
-  /**
-   * Copy all active gain detection band fields into caller-owned destination storage.
-   *
-   * @param {GainDetectionBand} destination
-   */
-  copyTo(destination) {
-    destination.absoluteLevelHistory.set(this.absoluteLevelHistory)
-    destination.scaleHistory.set(this.scaleHistory)
-    destination.previousAbsoluteLevel = this.previousAbsoluteLevel
-    destination.previousPeakIndex = this.previousPeakIndex
-    destination.currentPeakIndex = this.currentPeakIndex
-    destination.previousPeak = this.previousPeak
-    destination.currentPeak = this.currentPeak
-    destination.pointCounts.set(this.pointCounts)
-    destination.disabledCounts.set(this.disabledCounts)
-    destination.duplicateCount = this.duplicateCount
-    this.points.copyTo(destination.points)
-  }
-}
-
-/**
- * Complete persistent gain-detection carry for one encoded channel.
  */
 export class GainDetectionState {
   /**
-   * Allocate current, previous, and next detector history for every analyzed gain band.
+   * Allocate per-band energy history for stereo gain-record correlation checks.
    */
   constructor() {
-    this.bands = Array.from(
-      { length: ANALYSIS_BANDS },
-      () => new GainDetectionBand()
-    )
     this.energySum = new Float32Array(ANALYSIS_BANDS)
     this.energyRatio = new Float32Array(ANALYSIS_BANDS)
   }
@@ -281,9 +200,6 @@ export class GainDetectionState {
    * @param {GainDetectionState} destination
    */
   copyTo(destination) {
-    for (let band = 0; band < ANALYSIS_BANDS; band++) {
-      this.bands[band].copyTo(destination.bands[band])
-    }
     destination.energySum.set(this.energySum)
     destination.energyRatio.set(this.energyRatio)
   }

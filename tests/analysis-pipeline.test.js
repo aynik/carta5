@@ -245,16 +245,25 @@ describe('ATRAC3plus detached analysis stage chain', () => {
       [2, 1],
       [3, 0],
     ])
-    for (let channel = 0; channel < profile.channels; channel++) {
+    for (const stereoUnitChannels of [
+      [0, 1],
+      [3, 4],
+    ]) {
+      const [primary, secondary] = stereoUnitChannels
       expect(
-        frame.channelBlocks[
-          channel
-        ].detection.bands[0].absoluteLevelHistory.some((value) => value !== 0)
+        frame.channelBlocks[primary].detection.energySum.some(
+          (value) => value !== 0
+        )
+      ).toBe(true)
+      expect(
+        frame.channelBlocks[secondary].detection.energySum.some(
+          (value) => value !== 0
+        )
       ).toBe(true)
       expect(
         bufferPool.encoder.state.channelBlocks[
-          channel
-        ].detection.bands[0].absoluteLevelHistory.every((value) => value === 0)
+          primary
+        ].detection.energySum.every((value) => value === 0)
       ).toBe(true)
     }
   })
