@@ -47,6 +47,17 @@ export function channelsForCodingUnitMode(channelMode) {
 }
 
 /**
+ * Return whether GHN tone analysis is enabled for one coding unit.
+ *
+ * @param {number} channelMode Coding-unit channel mode.
+ * @param {number} coreMode Profile core-mode selector.
+ * @returns {number} `1` when enabled, `0` otherwise.
+ */
+export function toneAnalysisEnabled(channelMode, coreMode) {
+  return channelsForCodingUnitMode(channelMode) === 2 && coreMode > 0x16 ? 1 : 0
+}
+
+/**
  * Fill fixed stream-topology storage with derived coding-unit policy.
  *
  * @param {object} profile Immutable maintained profile.
@@ -108,6 +119,10 @@ export function configureCodingUnitProfiles(profile, destination) {
     destination.quantizationUnitCounts[unit] = quantizationUnitCount
     destination.coreModes[unit] = coreMode
     destination.budgetBits[unit] = budgetBits
+    destination.toneAnalysisEnabled[unit] = toneAnalysisEnabled(
+      channelMode,
+      coreMode
+    )
   }
   destination.length = layout.length
   return destination

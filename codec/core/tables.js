@@ -2089,7 +2089,7 @@ export const SECOND_PASS_POSITIVE_WEIGHTS = Object.freeze([
 
 export const SECOND_PASS_WEIGHT_LIMITS = Object.freeze([8, 12, 16, 18, 24, 28])
 
-const TONE_HEADER_ARRAYS = Object.freeze([
+export const TONE_HEADER_ARRAYS = Object.freeze([
   Object.freeze({
     enable: TONE_HEADER_JOINT_ENABLE_WORD,
     mode: TONE_HEADER_JOINT_MODE_WORD,

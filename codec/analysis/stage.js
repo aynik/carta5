@@ -10,6 +10,7 @@ import {
   planGainRecords,
 } from './gain/detection.js'
 import { applyIntensityStereo } from './stereo.js'
+import { planCodingUnitTones } from './tones/planning.js'
 import { channelCorrelationTwoSegments } from './perceptual.js'
 import { rotateEncoderFrameHistories } from '../state/encoder.js'
 import { writeMdctOutputs } from './spectrum.js'
@@ -33,7 +34,7 @@ function prepareAnalysis(context) {
  * @returns {Function} Signal decision recipe.
  */
 function analyzeSignal(context) {
-  return pipe(context, applyIntensity, planGain)
+  return pipe(context, applyIntensity, planTones, planGain)
 }
 
 /**
@@ -158,6 +159,30 @@ export function applyIntensity(context) {
           )
         )
       }
+    }
+    return frame
+  }
+}
+
+/**
+ * Plan GHN tone components per coding unit and subtract tone residuals from delayed QMF slots.
+ *
+ * @param {object} context Pipeline ownership context.
+ * @returns {Function} Tone analysis application.
+ */
+export function planTones(context) {
+  const encoder = context.bufferPool.encoder
+  const { topology } = encoder.state
+  return (frame) => {
+    for (let unit = 0; unit < topology.codingUnitCount; unit++) {
+      planCodingUnitTones(
+        frame.channelBlocks,
+        frame.analysisStates,
+        topology.codingUnitChannels[unit],
+        topology.codingUnitProfiles.toneAnalysisEnabled[unit],
+        topology.codingUnitProfiles.budgetBits[unit],
+        encoder.scratch.tone
+      )
     }
     return frame
   }

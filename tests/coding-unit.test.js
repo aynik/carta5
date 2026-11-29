@@ -18,6 +18,7 @@ import { CodingUnitDecodeScratch } from '../codec/state/decoder/syntax.js'
 import { GainCodingPlan } from '../codec/state/gain/coding.js'
 import { ScaleFactorCodingPlan } from '../codec/state/scale-factor.js'
 import { SpectrumSyntaxScratch } from '../codec/state/spectrum/syntax.js'
+import { ToneCodingPlan } from '../codec/state/tone.js'
 import { WordLengthAccountingTransaction } from '../codec/state/word-length.js'
 
 function createActiveMonoFixture() {
@@ -59,6 +60,7 @@ function createActiveMonoFixture() {
   transaction.scaleFactorPlan = scaleFactor
   transaction.codeTableTransaction = codeTable
   transaction.gainPlan = gain
+  transaction.tonePlan = new ToneCodingPlan()
   transaction.symbols[0] = block.quantizedSpectrum
   transaction.trialSpectra[0].set(block.quantizedSpectrum)
   return { block, shared, transaction }

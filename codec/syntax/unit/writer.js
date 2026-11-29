@@ -2,6 +2,8 @@
 
 import { packGainSection } from '../gain/writer.js'
 import { GainCodingPlan } from '../../state/gain/coding.js'
+import { packToneSection } from '../tone/writer.js'
+import { ToneCodingPlan } from '../../state/tone.js'
 import { packWordLengthSection } from '../word-length/writer.js'
 import { WordLengthAccountingTransaction } from '../../state/word-length.js'
 import { packScaleFactorSection } from '../scale-factor/writer.js'
@@ -31,7 +33,8 @@ function validateTransaction(transaction, shared) {
     !(
       transaction.codeTableTransaction instanceof CodeTableAccountingTransaction
     ) ||
-    !(transaction.gainPlan instanceof GainCodingPlan)
+    !(transaction.gainPlan instanceof GainCodingPlan) ||
+    !(transaction.tonePlan instanceof ToneCodingPlan)
   ) {
     throw new RangeError('ATRAC3plus coding-unit transaction is not packable')
   }
@@ -118,7 +121,7 @@ export function packCodingUnit(transaction, shared, scratch, sink) {
     sink.write(0, 1)
   }
   packGainSection(transaction.gainPlan, sink)
-  sink.write(0, 1)
+  packToneSection(transaction.channelBlocks, transaction.tonePlan, sink)
   const noisePresent = shared.noisePresent ? 1 : 0
   sink.write(noisePresent, 1)
   if (noisePresent !== 0) {

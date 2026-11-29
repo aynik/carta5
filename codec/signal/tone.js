@@ -231,6 +231,31 @@ export function synthesizeTonePair(
 }
 
 /**
+ * Subtract a reconstructed tone contribution from its untouched QMF row.
+ *
+ * @param {Float32Array} source Untouched QMF samples.
+ * @param {Float32Array} contribution Reconstructed tone contribution.
+ * @param {Float32Array} destination Caller-owned residual output.
+ * @returns {Float32Array} The destination residual.
+ */
+export function writeToneResidual(source, contribution, destination) {
+  if (
+    !(source instanceof Float32Array) ||
+    !(contribution instanceof Float32Array) ||
+    !(destination instanceof Float32Array) ||
+    source.length < TRANSFORMS_TONE_SAMPLES ||
+    contribution.length < TRANSFORMS_TONE_SAMPLES ||
+    destination.length < TRANSFORMS_TONE_SAMPLES
+  ) {
+    throw new RangeError('ATRAC3plus tone residual geometry is invalid')
+  }
+  for (let sample = 0; sample < TRANSFORMS_TONE_SAMPLES; sample++) {
+    destination[sample] = Math.fround(source[sample] - contribution[sample])
+  }
+  return destination
+}
+
+/**
  * Prepare decoder fade bounds and add both adjacent tone slots to subbands.
  *
  * @param {DecodeChannelState} channel Current decoder channel state.

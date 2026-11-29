@@ -117,6 +117,7 @@ export class CodingUnitAllocationTransaction {
     this.scaleFactorPlan = null
     this.codeTableTransaction = null
     this.gainPlan = null
+    this.tonePlan = null
     this.reset(0)
   }
 
@@ -230,19 +231,22 @@ export class CodingUnitAllocationTransaction {
    * @param {object} scaleFactorPlan Scale-factor syntax plan.
    * @param {object} codeTableTransaction Code-table accounting owner.
    * @param {object} gainPlan Gain syntax plan.
+   * @param {object} tonePlan Tone syntax plan.
    * @returns {CodingUnitAllocationTransaction} This transaction.
    */
   bindPlans(
     wordLengthTransaction,
     scaleFactorPlan,
     codeTableTransaction,
-    gainPlan
+    gainPlan,
+    tonePlan
   ) {
     if (
       !wordLengthTransaction ||
       !scaleFactorPlan ||
       !codeTableTransaction ||
-      !gainPlan
+      !gainPlan ||
+      !tonePlan
     ) {
       throw new RangeError('ATRAC3plus allocation plan binding is invalid')
     }
@@ -250,6 +254,7 @@ export class CodingUnitAllocationTransaction {
     this.scaleFactorPlan = scaleFactorPlan
     this.codeTableTransaction = codeTableTransaction
     this.gainPlan = gainPlan
+    this.tonePlan = tonePlan
     return this
   }
 
@@ -272,7 +277,8 @@ export class CodingUnitAllocationTransaction {
       !this.wordLengthTransaction ||
       !this.scaleFactorPlan ||
       !this.codeTableTransaction ||
-      !this.gainPlan
+      !this.gainPlan ||
+      !this.tonePlan
     ) {
       throw new RangeError('ATRAC3plus allocation attempt binding is invalid')
     }

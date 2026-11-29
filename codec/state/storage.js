@@ -3,6 +3,7 @@
 import { IntensityScratch } from './analysis.js'
 import { GainAnalysisScratch } from './gain/analysis.js'
 import { SpectrumSyntaxScratch } from './spectrum/syntax.js'
+import { ToneAnalysisScratch } from './tone.js'
 import { EncoderFrameState, EncoderState } from './encoder.js'
 import { DecoderFrameState, DecoderState } from './decoder/image.js'
 import { FrameDecodeStorage } from './decoder/syntax.js'
@@ -39,6 +40,7 @@ function createEncoderPool() {
     scratch: {
       qmf: new QmfScratch(),
       intensity: new IntensityScratch(),
+      tone: new ToneAnalysisScratch(),
       mdct: new MdctScratch(),
       gain: new GainAnalysisScratch(),
       spectrumSyntax: new SpectrumSyntaxScratch(),

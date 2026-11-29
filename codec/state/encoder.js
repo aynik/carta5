@@ -13,6 +13,8 @@ import {
   ANALYSIS_SAMPLE_COUNT,
   BAND_STRIDE,
   SCALE_HISTORY_BANDS,
+  TONE_ANALYSIS_BANDS,
+  TONE_HISTORY_SLOTS,
 } from '../core/constants.js'
 import { GAIN_HISTORY_INITIAL_VALUE } from '../core/tables.js'
 import { GainRecord } from './gain/coding.js'
@@ -30,6 +32,7 @@ import { lowRateGainScratchDepth } from './gain/analysis.js'
 import { ScaleFactorCodingPlan } from './scale-factor.js'
 import { ChannelSyntaxState, SharedState, StreamTopology } from './shared.js'
 import { ChannelIntensityHistory, IntensityStereoState } from './stereo.js'
+import { ToneCodingPlan, ToneSlot } from './tone.js'
 import {
   WordLengthAccountingTransaction,
   WordLengthPricingWorkspace,
@@ -235,6 +238,10 @@ export class EncodeChannelState {
       { length: ANALYSIS_BANDS },
       () => new GainRecord()
     )
+    this.toneSlots = Array.from(
+      { length: TONE_HISTORY_SLOTS },
+      () => new ToneSlot(TONE_ANALYSIS_BANDS)
+    )
   }
 
   /**
@@ -247,6 +254,14 @@ export class EncodeChannelState {
     const currentGainRecords = this.currentGainRecords
     this.currentGainRecords = this.previousGainRecords
     this.previousGainRecords = currentGainRecords
+    const recycledToneSlot = this.toneSlots[0]
+    const wasActive = recycledToneSlot.active
+    for (let slot = 0; slot < TONE_HISTORY_SLOTS - 1; slot++) {
+      this.toneSlots[slot] = this.toneSlots[slot + 1]
+    }
+    recycledToneSlot.clear()
+    recycledToneSlot.active = wasActive
+    this.toneSlots[TONE_HISTORY_SLOTS - 1] = recycledToneSlot
   }
 
   /**
@@ -271,6 +286,9 @@ export class EncodeChannelState {
       this.previousGainRecords[band].copyTo(
         destination.previousGainRecords[band]
       )
+    }
+    for (let slot = 0; slot < TONE_HISTORY_SLOTS; slot++) {
+      this.toneSlots[slot].copyTo(destination.toneSlots[slot])
     }
   }
 }
@@ -353,6 +371,10 @@ export class EncoderFrameState extends EncoderStateImage {
       { length: MAX_CODING_UNITS },
       () => new GainCodingPlan()
     )
+    this.tonePlans = Array.from(
+      { length: MAX_CODING_UNITS },
+      () => new ToneCodingPlan()
+    )
     this.scaleFactorPlan = new ScaleFactorCodingPlan()
     this.wordLengthPricingWorkspace = new WordLengthPricingWorkspace()
     this.wordLengthTransactions = Array.from(
@@ -373,7 +395,8 @@ export class EncoderFrameState extends EncoderStateImage {
         this.wordLengthTransactions[unit],
         this.scaleFactorPlan,
         this.codeTableTransactions[unit],
-        this.gainPlans[unit]
+        this.gainPlans[unit],
+        this.tonePlans[unit]
       )
     }
     this.allocationTransactionViews = createPrefixViews(
@@ -551,6 +574,10 @@ export function bindEncoderChannelStates(
       channel.sharedIndex = unit
       channel.primaryChannelOrdinal = 0
       channel.detection.energyRatio.fill(GAIN_HISTORY_INITIAL_VALUE)
+      for (const slot of channel.toneSlots) {
+        slot.clear()
+        slot.active = true
+      }
       boundChannels++
     }
   }

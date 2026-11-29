@@ -206,7 +206,7 @@ describe('ATRAC3plus profile resolution', () => {
       hash.update(frame)
     }
     expect(hash.digest('hex')).toBe(
-      '18ad18db6f4168b5e258b03cb54a7d6504bcaac736fce34a20951266cc067f6d'
+      '0bed2bdb5392c507f4ae7ca4b7324b0171ee48bb9cde66b534cae3d2130aaa5e'
     )
   }, 15000)
 

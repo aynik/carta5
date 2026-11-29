@@ -536,6 +536,30 @@ export const TARGET_LIVE = 0
 /** Target retired. */
 export const TARGET_RETIRED = 3
 
+/** Tone analysis band count. */
+export const TONE_ANALYSIS_BANDS = 2
+
+/** Tone analysis frame samples. */
+export const TONE_ANALYSIS_FRAME_SAMPLES = 256
+
+/** Tone analysis source samples. */
+export const TONE_ANALYSIS_SOURCE_SAMPLES = 320
+
+/** Tone count raw bits. */
+export const TONE_COUNT_BITS = 4
+
+/** Tone current history slot. */
+export const TONE_CURRENT_SLOT = 4
+
+/** Tone one-sided DFT bin count. */
+export const TONE_DFT_BINS = 128
+
+/** Tone frequency base bits. */
+export const TONE_FREQUENCY_BASE_BITS = 10
+
+/** Tone forbidden mode cost. */
+export const TONE_FORBIDDEN_BITS = 0x4000
+
 /** Tone header band count word. */
 export const TONE_HEADER_BAND_COUNT_WORD = 2
 
@@ -572,14 +596,104 @@ export const TONE_HEADER_SWAP_MODE_WORD = 40
 /** Tone header swap array word. */
 export const TONE_HEADER_SWAP_ARRAY_WORD = 41
 
+/** Tone history slot count. */
+export const TONE_HISTORY_SLOTS = 5
+
+/** Tone independent amplitude coding mode. */
+export const TONE_INDEPENDENT_AMPLITUDE_MODE = 1
+
 /** Tone item map length. */
 export const TONE_ITEM_MAP_LENGTH = 0x30
+
+/** Tone joint stereo mix scale. */
+export const TONE_JOINT_MIX_SCALE = Math.fround(0.5)
+
+/** Tone scale-factor geometric midpoint factor (2^-1/8). */
+export const TONE_MAGNITUDE_SCALE = Math.fround(0.9169922)
+
+/** Tone minimum scale-factor magnitude. */
+export const TONE_MAGNITUDE_LIMIT = Math.fround(0.5946045)
 
 /** Tone max entries. */
 export const TONE_MAX_ENTRIES = 16
 
+/** Tone coding-unit budget threshold separating tight and roomy bitrates. */
+export const TONE_HIGH_RATE_BUDGET_BITS = 7500
+
+/** Tone max extracted entries per band at tight bitrates. */
+export const TONE_MAX_EXTRACTED_ENTRIES_LOW = 6
+
+/** Tone max extracted entries per band at roomy bitrates. */
+export const TONE_MAX_EXTRACTED_ENTRIES = 12
+
+/** Tone minimum band power to consider sinusoidal extraction. */
+export const TONE_MIN_BAND_POWER = 1e-8
+
+/** Tone minimum least-squares determinant conditioning ratio. */
+export const TONE_MIN_CONDITION_RATIO = 0.05
+
+/** Tone minimum spectral peak-to-mean tonality ratio for band entry. */
+export const TONE_MIN_PEAK_TO_MEAN_FIRST = 20
+
+/** Tone minimum spectral peak-to-mean tonality ratio for tight-rate band entry. */
+export const TONE_MIN_PEAK_TO_MEAN_FIRST_LOW = 32
+
+/** Tone minimum spectral peak-to-mean tonality ratio for subsequent partials. */
+export const TONE_MIN_PEAK_TO_MEAN_NEXT = 12
+
+/** Tone minimum spectral peak-to-mean tonality ratio for tight-rate subsequent partials. */
+export const TONE_MIN_PEAK_TO_MEAN_NEXT_LOW = 18
+
+/** Tone maximum remaining band energy ratio required to commit extracted tones. */
+export const TONE_BAND_COMMIT_RETENTION = Math.fround(0.6)
+
+/** Tone maximum remaining band energy ratio required to commit at tight bitrates. */
+export const TONE_BAND_COMMIT_RETENTION_LOW = Math.fround(0.45)
+
+/** Tone minimum window length for least-squares fitting. */
+export const TONE_MIN_WINDOW_SAMPLES = 32
+
+/** Tone phase base bits. */
+export const TONE_PHASE_BITS = 5
+
+/** Tone phase bucket scale. */
+export const TONE_PHASE_BUCKET_SCALE = Math.fround(1 / 64)
+
+/** Tone pre-gate peak protection ratio. */
+export const TONE_PRE_GATE_PEAK_RATIO = Math.fround(1.75)
+
+/** Tone previous history slot. */
+export const TONE_PREVIOUS_SLOT = 3
+
 /** Tone record count. */
 export const TONE_RECORD_COUNT = 16
+
+/** Tone residual output slot. */
+export const TONE_RESIDUAL_SLOT = 4
+
+/** Tone energy retention ratio for the first sinusoid in a band. */
+export const TONE_RETENTION_FIRST = Math.fround(0.85)
+
+/** Tone energy retention ratio for the first sinusoid at tight bitrates. */
+export const TONE_RETENTION_FIRST_LOW = Math.fround(0.72)
+
+/** Tone energy retention ratio for subsequent sinusoids in a band. */
+export const TONE_RETENTION_NEXT = Math.fround(0.9)
+
+/** Tone energy retention ratio for subsequent sinusoids at tight bitrates. */
+export const TONE_RETENTION_NEXT_LOW = Math.fround(0.85)
+
+/** Tone scale-factor canonical codebook AB base offset. */
+export const TONE_SCALE_FACTOR_AB_OFFSET = 0x14
+
+/** Tone scale-factor delta fallback base for mode 2. */
+export const TONE_SCALE_FACTOR_DELTA_BASE = 0x22
+
+/** Tone scale-factor copy fallback base for mode 3. */
+export const TONE_SCALE_FACTOR_COPY_BASE = 0x20
+
+/** Tone scale-factor raw bits. */
+export const TONE_SCALE_FACTOR_RAW_BITS = 6
 
 /** Tone shared words. */
 export const TONE_SHARED_WORDS = 57
@@ -649,6 +763,9 @@ export const ANALYSIS_RESIDUAL_OVERLAP_SAMPLES =
 
 /** Analysis sample count. */
 export const ANALYSIS_SAMPLE_COUNT = ANALYSIS_BANDS * BAND_STRIDE
+
+/** Tone analysis source sample offset inside one subband ring. */
+export const TONE_SOURCE_SAMPLE = TONE_CURRENT_SLOT * SUBBAND_SAMPLES
 
 /** Code-table context stride. */
 export const CODE_TABLE_CONTEXT_STRIDE =

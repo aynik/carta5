@@ -35,7 +35,12 @@ import {
  * @param {Int32Array} baseSteps Reference frequency steps.
  * @returns {number} Reference item index, or `-1`.
  */
-function mappedToneItemIndex(item, baseCount, currentFrequency, baseSteps) {
+export function mappedToneItemIndex(
+  item,
+  baseCount,
+  currentFrequency,
+  baseSteps
+) {
   let nearest = -1
   let difference = Number.POSITIVE_INFINITY
   for (let baseItem = 0; baseItem < baseCount; baseItem++) {

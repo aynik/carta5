@@ -78,7 +78,7 @@ describe('ATRAC3plus tone syntax decoding', () => {
     ])
   })
 
-  it('unpacks disabled tone sections without mutating spectra during syntax-only decode', () => {
+  it('unpacks encoded stereo tone sections without mutating spectra during syntax-only decode', () => {
     const options = {
       bitrateKbps: 320,
       channels: 6,
@@ -125,8 +125,9 @@ describe('ATRAC3plus tone syntax decoding', () => {
       const channels = topology.codingUnitChannels[unit]
       const primary = frame.channelBlocks[channels.at(0)]
       const secondary = frame.channelBlocks[channels.at(1)]
-      expect(primary.toneSlots[1].active).toBe(false)
-      expect(secondary.toneSlots[1].active).toBe(false)
+      expect(primary.toneSlots[1].active).toBe(true)
+      expect(secondary.toneSlots[1].active).toBe(true)
+      expect(primary.toneSlots[1].records[0].entryCount).toBeGreaterThan(0)
     }
     expect(pool.decoder.frame.spectra[0][0]).toBe(17)
     expect(pool.decoder.frame.subbandSamples[0][0]).toBe(19)
