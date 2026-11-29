@@ -80,7 +80,16 @@ describe('ATRAC3plus detached tone analysis composition', () => {
     let hash = 0xcbf29ce484222325n
     for (let channel = 0; channel < 2; channel++) {
       const slot = blocks[channel].toneSlots[4]
-      for (const word of slot.shared) hash = mix(hash, word)
+      const bandCount = slot.shared[2]
+      for (let word = 0; word < 3; word++) hash = mix(hash, slot.shared[word])
+      for (let band = 0; band < bandCount; band++) {
+        hash = mix(hash, slot.shared[0xc6 + band])
+        hash = mix(hash, slot.shared[0xd8 + band])
+      }
+      for (let band = bandCount; band < 16; band++) {
+        expect(slot.shared[0xc6 + band]).toBe(0)
+        expect(slot.shared[0xd8 + band]).toBe(0)
+      }
       for (const record of slot.records) {
         for (const value of [
           record.hasLeftFade,
@@ -148,7 +157,7 @@ describe('ATRAC3plus detached tone analysis composition', () => {
         ],
       },
     }).toEqual({
-      hash: '06df4a0df041470f',
+      hash: '3d48aa8820b71e9d',
       header: [1, 1, 2],
       band0: {
         fades: [1, 1, 36, 112],

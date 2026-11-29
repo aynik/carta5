@@ -66,15 +66,24 @@ function resetToneRecord(record) {
   record.steps.fill(0)
 }
 
+const MAX_EXTRACTION_BANDS = 2
+
 /**
  * Snapshot the source samples and tone history needed by a detached tone plan.
  *
  * @param {EncodeChannelState[]} channelBlocks
  * @param {EncodeAnalysisState[]} analysisStates
  * @param {CodingUnitChannels} channels
+ * @param {number} captureBands
  * @param {ToneAnalysisScratch} scratch
  */
-function captureToneSource(channelBlocks, analysisStates, channels, scratch) {
+function captureToneSource(
+  channelBlocks,
+  analysisStates,
+  channels,
+  captureBands,
+  scratch
+) {
   scratch.sourcePresent.fill(0)
   scratch.recordPresent.fill(0)
   for (let channel = 0; channel < CHANNELS; channel++) {
@@ -83,7 +92,7 @@ function captureToneSource(channelBlocks, analysisStates, channels, scratch) {
     const block = channelBlocks[channelIndex]
     if (!analysis || !block) continue
     scratch.sourcePresent[channel] = 1
-    for (let band = 0; band < ANALYSIS_TONE_ANALYSIS_BANDS; band++) {
+    for (let band = 0; band < captureBands; band++) {
       analysis.copyBandSamples(
         band,
         TONE_SOURCE_SAMPLE,
@@ -94,7 +103,6 @@ function captureToneSource(channelBlocks, analysisStates, channels, scratch) {
     if (!slot?.active) continue
     scratch.recordPresent[channel] = 1
     for (let band = 0; band < ANALYSIS_TONE_ANALYSIS_BANDS; band++) {
-      slot.records[band].copyTo(scratch.records[channel][band])
       resetToneRecord(scratch.records[channel][band])
     }
   }
@@ -198,15 +206,16 @@ function dotPower(source) {
  * Measure original, residual, and channel-difference power for tone gating.
  *
  * @param {number} channelCount
+ * @param {number} activeBands
  * @param {ToneAnalysisScratch} scratch
  */
-function measureToneFramePower(channelCount, scratch) {
+function measureToneFramePower(channelCount, activeBands, scratch) {
   for (const power of scratch.bandPower) power.fill(0)
   scratch.bandPowerSum.fill(0)
   scratch.jointFlags.fill(0)
   scratch.mixFlags.fill(0)
   if (channelCount === 2) {
-    for (let band = 0; band < ANALYSIS_TONE_ANALYSIS_BANDS; band++) {
+    for (let band = 0; band < activeBands; band++) {
       const powers = channelAndDifferencePower(
         scratch.sourceRows[0][band],
         scratch.sourceRows[1][band],
@@ -228,7 +237,7 @@ function measureToneFramePower(channelCount, scratch) {
     return
   }
   for (let channel = 0; channel < channelCount; channel++) {
-    for (let band = 0; band < ANALYSIS_TONE_ANALYSIS_BANDS; band++) {
+    for (let band = 0; band < activeBands; band++) {
       const weight = Math.fround(
         Number(dotPower(scratch.sourceRows[channel][band])) * 0.00390625
       )
@@ -339,6 +348,56 @@ function commitBandPlan(record, gate, window, entryPlan) {
  * @param {boolean} fitEmittedFrequency
  * @param {ToneAnalysisScratch} scratch
  */
+/**
+ * Extract tone candidates from one masked band waveform and commit into scratch.
+ *
+ * @param {Float32Array} source Waveform samples to fit.
+ * @param {number} band Active subband index.
+ * @param {ToneGate} gate Selected tone gate.
+ * @param {ToneWindow} window Selected tone window.
+ * @param {number} allocation Maximum candidate entries.
+ * @param {boolean} fitEmittedFrequency Whether to stop bisection on emitted steps.
+ * @param {ToneSynthesisRecord} destination Target scratch record.
+ * @param {ToneAnalysisScratch} scratch Reusable tone scratch.
+ */
+function extractMaskedToneBand(
+  source,
+  band,
+  gate,
+  window,
+  allocation,
+  fitEmittedFrequency,
+  destination,
+  scratch
+) {
+  const spectrum = scratch.detection.spectrum
+  applyToneBand0UpperMask(band, spectrum, scratch.detection.frequencyMask)
+  const peak = selectToneMaskedPeakBin(
+    spectrum,
+    scratch.detection.frequencyMask
+  )
+  const entries = extractToneCandidates(
+    source,
+    window,
+    peak,
+    scratch.detection.frequencyMask,
+    allocation,
+    fitEmittedFrequency,
+    scratch.detection
+  )
+  commitBandPlan(destination, gate, window, entries)
+}
+
+/**
+ * Extract independent per-channel tone components for one stereo band.
+ *
+ * @param {EncodeChannelState[]} channelBlocks
+ * @param {CodingUnitChannels} channels
+ * @param {number} band
+ * @param {Int32Array} allocations
+ * @param {boolean} fitEmittedFrequency
+ * @param {ToneAnalysisScratch} scratch
+ */
 function extractIndependentBand(
   channelBlocks,
   channels,
@@ -358,30 +417,25 @@ function extractIndependentBand(
       gate,
       scratch
     )
-    const spectrum = scratch.detection.spectrum
+    const source = scratch.sourceRows[channel][band]
     writeToneWindowedSpectrum(
-      scratch.sourceRows[channel][band],
+      source,
       window.leftIndex,
       window.rightIndex,
-      spectrum,
+      scratch.detection.spectrum,
       scratch.detection
     )
     scratch.detection.frequencyMask.fill(1)
-    applyToneBand0UpperMask(band, spectrum, scratch.detection.frequencyMask)
-    const peak = selectToneMaskedPeakBin(
-      spectrum,
-      scratch.detection.frequencyMask
-    )
-    const entries = extractToneCandidates(
-      scratch.sourceRows[channel][band],
+    extractMaskedToneBand(
+      source,
+      band,
+      gate,
       window,
-      peak,
-      scratch.detection.frequencyMask,
       allocations[channel],
       fitEmittedFrequency,
-      scratch.detection
+      scratch.records[channel][band],
+      scratch
     )
-    commitBandPlan(scratch.records[channel][band], gate, window, entries)
   }
 }
 
@@ -429,12 +483,11 @@ function extractJointBand(
   writeJointMix(band, scratch.resolvedMixFlags[band] !== 0, scratch)
   const gate = scratch.gates[0][band]
   const window = planWindow(channelBlocks, channels, 0, band, gate, scratch)
-  const spectrum = scratch.detection.spectrum
   writeToneWindowedSpectrum(
     scratch.mixed,
     window.leftIndex,
     window.rightIndex,
-    spectrum,
+    scratch.detection.spectrum,
     scratch.detection
   )
   scratch.primarySpectrum.fill(0)
@@ -456,21 +509,16 @@ function extractJointBand(
     scratch.secondarySpectrum,
     scratch.detection.frequencyMask
   )
-  applyToneBand0UpperMask(band, spectrum, scratch.detection.frequencyMask)
-  const peak = selectToneMaskedPeakBin(
-    spectrum,
-    scratch.detection.frequencyMask
-  )
-  const entries = extractToneCandidates(
+  extractMaskedToneBand(
     scratch.mixed,
+    band,
+    gate,
     window,
-    peak,
-    scratch.detection.frequencyMask,
     allocation,
     fitEmittedFrequency,
-    scratch.detection
+    scratch.records[0][band],
+    scratch
   )
-  commitBandPlan(scratch.records[0][band], gate, window, entries)
   if (scratch.recordPresent[1]) {
     scratch.records[0][band].copyTo(scratch.records[1][band])
   }
@@ -665,6 +713,63 @@ function commitTonePlan(
 }
 
 /**
+ * Check whether any channel holds non-empty tone entries from the previous frame.
+ *
+ * @param {EncodeChannelState[]} channelBlocks
+ * @param {CodingUnitChannels} channels
+ * @param {number} channelCount
+ * @returns {boolean}
+ */
+function hasPreviousToneEntries(channelBlocks, channels, channelCount) {
+  for (let channel = 0; channel < channelCount; channel++) {
+    const block = channelBlocks[channelIndexAt(channels, channel)]
+    const slot = block?.toneSlots[PREVIOUS_TONE_SLOT]
+    if (!slot?.active) continue
+    for (let band = 0; band < ANALYSIS_TONE_ANALYSIS_BANDS; band++) {
+      if (slot.records[band].entryCount > 0) return true
+    }
+  }
+  return false
+}
+
+/**
+ * Commit disabled tone headers and reset current tone records without band work.
+ *
+ * @param {EncodeChannelState[]} channelBlocks
+ * @param {CodingUnitChannels} channels
+ * @param {number} channelCount
+ * @param {ToneAnalysisScratch} scratch
+ */
+function commitDisabledTonePlan(
+  channelBlocks,
+  channels,
+  channelCount,
+  scratch
+) {
+  scratch.headerEnabled = 0
+  scratch.headerAmplitudeMode = INDEPENDENT_AMPLITUDE_MODE
+  scratch.headerBandCount = 1
+  scratch.jointFlags.fill(0)
+  scratch.mixFlags.fill(0)
+  scratch.resolvedJointFlags.fill(0)
+  scratch.resolvedMixFlags.fill(0)
+  scratch.residualPresent.fill(0)
+  for (let channel = 0; channel < channelCount; channel++) {
+    const block = channelBlocks[channelIndexAt(channels, channel)]
+    const slot = block?.toneSlots[CURRENT_TONE_SLOT]
+    if (!slot?.active) continue
+    for (let band = 0; band < ANALYSIS_TONE_ANALYSIS_BANDS; band++) {
+      resetToneRecord(slot.records[band])
+      slot.shared[HEADER_JOINT + band] = 0
+      slot.shared[HEADER_FREQUENCY + band] = 0
+    }
+    slot.shared[HEADER_ENABLE] = 0
+    slot.shared[HEADER_AMPLITUDE_MODE] = INDEPENDENT_AMPLITUDE_MODE
+    slot.shared[HEADER_BAND_COUNT] = 1
+  }
+}
+
+/**
  * Plan and atomically commit one detached coding unit's tone transaction.
  *
  * @param {EncodeChannelState[]} channelBlocks Detached encoder channel blocks.
@@ -703,12 +808,30 @@ export function analyzeTones(
     throw new RangeError('ATRAC3plus tone extraction requires stereo')
   }
 
-  captureToneSource(channelBlocks, analysisStates, channels, scratch)
-  measureToneFramePower(channelCount, scratch)
+  if (
+    toneAnalysisEnabled === 0 &&
+    !hasPreviousToneEntries(channelBlocks, channels, channelCount)
+  ) {
+    commitDisabledTonePlan(channelBlocks, channels, channelCount, scratch)
+    return scratch
+  }
+
+  const activeBands =
+    toneAnalysisEnabled !== 0
+      ? MAX_EXTRACTION_BANDS
+      : ANALYSIS_TONE_ANALYSIS_BANDS
+  captureToneSource(
+    channelBlocks,
+    analysisStates,
+    channels,
+    activeBands,
+    scratch
+  )
+  measureToneFramePower(channelCount, activeBands, scratch)
   const selectedBandCount = selectToneBandCount(
     toneAnalysisEnabled !== 0,
     scratch.bandPowerSum,
-    ANALYSIS_TONE_ANALYSIS_BANDS
+    activeBands
   )
   orderToneBands(
     scratch.bandPowerSum,

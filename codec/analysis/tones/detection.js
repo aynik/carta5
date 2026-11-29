@@ -53,7 +53,7 @@ export function selectToneBandCount(enabled, bandPowerSum, bandCount) {
 }
 
 /**
- * Stable shell-sort the selected band prefix by descending power.
+ * Stable insertion-sort the selected band prefix by descending power.
  *
  * @param {Float32Array} bandPowerSum Combined power by band.
  * @param {number} bandCount Active band count.
@@ -67,26 +67,17 @@ export function orderToneBands(bandPowerSum, bandCount, destination) {
   )
   destination.fill(0)
   for (let band = 0; band < count; band++) destination[band] = band
-  let gap = 1
-  while (gap <= count) gap = gap * 3 + 1
-  for (;;) {
-    gap = Math.trunc(gap / 3)
-    if (gap === 0) break
-    for (let index = gap; index < count; index++) {
-      const item = destination[index]
-      let slot = index
-      while (
-        slot >= gap &&
-        orderedGreater(
-          bandPowerSum[item],
-          bandPowerSum[destination[slot - gap]]
-        )
-      ) {
-        destination[slot] = destination[slot - gap]
-        slot -= gap
-      }
-      destination[slot] = item
+  for (let index = 1; index < count; index++) {
+    const item = destination[index]
+    let slot = index
+    while (
+      slot > 0 &&
+      orderedGreater(bandPowerSum[item], bandPowerSum[destination[slot - 1]])
+    ) {
+      destination[slot] = destination[slot - 1]
+      slot--
     }
+    destination[slot] = item
   }
   return destination
 }
@@ -621,26 +612,8 @@ function refineToneFrequency(
   let lowerBound = Math.max(initialAngularFrequency - halfBinWidth, 0)
   let upperBound = Math.min(initialAngularFrequency + halfBinWidth, Math.PI)
   destination.emittedStep = -1
-  if (iterations === 0) {
-    destination.omega = 0.5 * (lowerBound + upperBound)
-    return destination
-  }
-  let midpoint = 0.5 * (lowerBound + upperBound)
-  if (toneMagnitudeGradient(samples, start, end, midpoint) > 0) {
-    lowerBound = midpoint
-  } else {
-    upperBound = midpoint
-  }
-  if (stopOnEmittedGrid) {
-    const lowerStep = emittedToneStep(lowerBound)
-    if (lowerStep === emittedToneStep(upperBound)) {
-      destination.omega = 0.5 * (lowerBound + upperBound)
-      destination.emittedStep = lowerStep
-      return destination
-    }
-  }
-  for (let iteration = 1; iteration < iterations; iteration++) {
-    midpoint = 0.5 * (lowerBound + upperBound)
+  for (let iteration = 0; iteration < iterations; iteration++) {
+    const midpoint = 0.5 * (lowerBound + upperBound)
     if (toneMagnitudeGradient(samples, start, end, midpoint) > 0) {
       lowerBound = midpoint
     } else {
