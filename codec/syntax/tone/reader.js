@@ -20,7 +20,6 @@ import { ToneSlot } from '../../state/tone.js'
 import { BitReader } from '../bitstream.js'
 import { buildToneItemMap } from './writer.js'
 import {
-  TONE_HEADER_ALLOCATION_POINTER_WORD,
   TONE_HEADER_BAND_COUNT_WORD,
   TONE_HEADER_ENABLE_WORD,
   TONE_HEADER_JOINT_ARRAY_WORD,
@@ -465,7 +464,6 @@ export function unpackToneSection(slots, syntaxes, reader, scratch) {
     syntax.tonePresenceFlags.fill(0)
   }
   const header = slots[0].shared
-  header[TONE_HEADER_ALLOCATION_POINTER_WORD] = 0
   const enabled = reader.read(1)
   header[TONE_HEADER_ENABLE_WORD] = enabled
   if (enabled === 0) return 0

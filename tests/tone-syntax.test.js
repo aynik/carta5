@@ -151,7 +151,12 @@ describe('ATRAC3plus tone syntax planning and emission', () => {
         enabled,
         plan.headerModes[array],
       ]).flat(),
-      swaps: [...primary.shared.slice(TONE_HEADER_SWAP_ARRAY_WORD, 0xee)],
+      swaps: [
+        ...primary.shared.slice(
+          TONE_HEADER_SWAP_ARRAY_WORD,
+          TONE_HEADER_SWAP_ARRAY_WORD + 4
+        ),
+      ],
       counts: blocks
         .slice(0, 2)
         .map((block) =>

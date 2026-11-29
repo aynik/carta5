@@ -20,11 +20,11 @@ import {
   CHANNELS,
   CURRENT_TONE_SLOT,
   ANALYSIS_TONE_ANALYSIS_FRAME_SAMPLES,
-  HEADER_AMPLITUDE_MODE,
-  HEADER_BAND_COUNT,
-  HEADER_ENABLE,
-  HEADER_FREQUENCY,
-  HEADER_JOINT,
+  TONE_HEADER_BAND_COUNT_WORD,
+  TONE_HEADER_ENABLE_WORD,
+  TONE_HEADER_FREQUENCY_ARRAY_WORD,
+  TONE_HEADER_JOINT_ARRAY_WORD,
+  TONE_HEADER_MODE_WORD,
   INDEPENDENT_AMPLITUDE_MODE,
   JOINT_MIX_SCALE,
   PREVIOUS_TONE_SLOT,
@@ -648,8 +648,10 @@ function planToneResiduals(channelBlocks, channels, channelCount, scratch) {
       const contribution = synthesizeTonePair(
         previous,
         current,
-        previousSlot?.active ? previousSlot.shared[HEADER_AMPLITUDE_MODE] : 0,
-        previousSlot?.active ? previousSlot.shared[HEADER_FREQUENCY + band] : 0,
+        previousSlot?.active ? previousSlot.shared[TONE_HEADER_MODE_WORD] : 0,
+        previousSlot?.active
+          ? previousSlot.shared[TONE_HEADER_FREQUENCY_ARRAY_WORD + band]
+          : 0,
         scratch.headerAmplitudeMode,
         scratch.resolvedMixFlags[band],
         channel,
@@ -702,12 +704,14 @@ function commitTonePlan(
     for (let band = 0; band < ANALYSIS_TONE_ANALYSIS_BANDS; band++) {
       scratch.records[channel][band].copyTo(slot.records[band])
     }
-    slot.shared[HEADER_ENABLE] = scratch.headerEnabled
-    slot.shared[HEADER_AMPLITUDE_MODE] = scratch.headerAmplitudeMode
-    slot.shared[HEADER_BAND_COUNT] = scratch.headerBandCount
+    slot.shared[TONE_HEADER_ENABLE_WORD] = scratch.headerEnabled
+    slot.shared[TONE_HEADER_MODE_WORD] = scratch.headerAmplitudeMode
+    slot.shared[TONE_HEADER_BAND_COUNT_WORD] = scratch.headerBandCount
     for (let band = 0; band < ANALYSIS_TONE_ANALYSIS_BANDS; band++) {
-      slot.shared[HEADER_JOINT + band] = scratch.resolvedJointFlags[band]
-      slot.shared[HEADER_FREQUENCY + band] = scratch.resolvedMixFlags[band]
+      slot.shared[TONE_HEADER_JOINT_ARRAY_WORD + band] =
+        scratch.resolvedJointFlags[band]
+      slot.shared[TONE_HEADER_FREQUENCY_ARRAY_WORD + band] =
+        scratch.resolvedMixFlags[band]
     }
   }
 }
@@ -760,12 +764,12 @@ function commitDisabledTonePlan(
     if (!slot?.active) continue
     for (let band = 0; band < ANALYSIS_TONE_ANALYSIS_BANDS; band++) {
       resetToneRecord(slot.records[band])
-      slot.shared[HEADER_JOINT + band] = 0
-      slot.shared[HEADER_FREQUENCY + band] = 0
+      slot.shared[TONE_HEADER_JOINT_ARRAY_WORD + band] = 0
+      slot.shared[TONE_HEADER_FREQUENCY_ARRAY_WORD + band] = 0
     }
-    slot.shared[HEADER_ENABLE] = 0
-    slot.shared[HEADER_AMPLITUDE_MODE] = INDEPENDENT_AMPLITUDE_MODE
-    slot.shared[HEADER_BAND_COUNT] = 1
+    slot.shared[TONE_HEADER_ENABLE_WORD] = 0
+    slot.shared[TONE_HEADER_MODE_WORD] = INDEPENDENT_AMPLITUDE_MODE
+    slot.shared[TONE_HEADER_BAND_COUNT_WORD] = 1
   }
 }
 

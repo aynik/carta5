@@ -664,8 +664,7 @@ function placeGainPoint(
  * @returns {i32}
  */
 function sentinelNextByIndex(sentinels, sentinel) {
-  const offset = sentinels[sentinel].nextByIndexOffset
-  return offset === 0 ? GAIN_DETECTION_NO_ENTRY : offset - 1
+  return sentinels[sentinel].nextByIndex
 }
 
 /**
@@ -676,8 +675,7 @@ function sentinelNextByIndex(sentinels, sentinel) {
  * @param {i32} target
  */
 function setSentinelNextByIndex(sentinels, sentinel, target) {
-  sentinels[sentinel].nextByIndexOffset =
-    target === GAIN_DETECTION_NO_ENTRY ? 0 : target + 1
+  sentinels[sentinel].nextByIndex = target
 }
 
 /**
@@ -688,8 +686,7 @@ function setSentinelNextByIndex(sentinels, sentinel, target) {
  * @returns {i32}
  */
 function sentinelNextActive(sentinels, sentinel) {
-  const offset = sentinels[sentinel].nextActiveOffset
-  return offset === 0 ? GAIN_DETECTION_NO_ENTRY : offset - 1
+  return sentinels[sentinel].nextActive
 }
 
 /**
@@ -700,8 +697,7 @@ function sentinelNextActive(sentinels, sentinel) {
  * @param {i32} target
  */
 function setSentinelNextActive(sentinels, sentinel, target) {
-  sentinels[sentinel].nextActiveOffset =
-    target === GAIN_DETECTION_NO_ENTRY ? 0 : target + 1
+  sentinels[sentinel].nextActive = target
 }
 
 /**

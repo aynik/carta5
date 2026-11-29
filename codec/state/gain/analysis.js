@@ -7,7 +7,6 @@ import {
   ARENA_ENTRIES,
   COMPLETE_SIGNAL_SAMPLES,
   GAIN_DETECTION_CURRENT,
-  ENTRY_STRIDE,
   GAIN_DETECTION_BANDS,
   GAIN_DETECTION_SAMPLES,
   GAIN_DETECTION_MAX_CHANNELS,
@@ -45,9 +44,9 @@ function generationSlot(generation, index) {
  *
  * @property {i32} index Gain-window block index.
  * @property {i32} delta Integral gain-level change.
- * @property {i32} nextActiveOffset Relative link to the next active point.
- * @property {i32} nextByIndexOffset Relative link to the next indexed point.
- * @property {i32} previousByIndexOffset Relative link to the preceding point.
+ * @property {i32} nextActive Direct link to the next active point, or `-1`.
+ * @property {i32} nextByIndex Direct link to the next indexed point, or `-1`.
+ * @property {i32} previousByIndex Direct link to the preceding point, or `-1`.
  * @property {i32} disabled Whether reduction disabled this point.
  * @property {i32} step Integral weighted gain change.
  * @property {i32} hasLink Whether the point has a paired boundary.
@@ -71,9 +70,9 @@ class GainPointWorkEntry {
   reset() {
     this.index = 0
     this.delta = 0
-    this.nextActiveOffset = 0
-    this.nextByIndexOffset = 0
-    this.previousByIndexOffset = 0
+    this.nextActive = GAIN_DETECTION_NO_ENTRY
+    this.nextByIndex = GAIN_DETECTION_NO_ENTRY
+    this.previousByIndex = GAIN_DETECTION_NO_ENTRY
     this.disabled = 0
     this.step = 0
     this.hasLink = 0
@@ -85,7 +84,7 @@ class GainPointWorkEntry {
 }
 
 /**
- * Relative-offset arena preserving detector point identity across searches.
+ * Direct-index arena preserving detector point identity across searches.
  * @nativeStable Own data descriptors and field order stay fixed after construction.
  */
 export class GainPointWorkArena {
@@ -107,92 +106,63 @@ export class GainPointWorkArena {
   }
 
   /**
-   * Resolve a compact relative gain-point offset to its absolute arena entry.
+   * Resolve the next enabled gain-point entry.
    *
-   * @param {number} base
-   * @param {number} offset
-   * @returns {number}
-   */
-  offsetToEntry(base, offset) {
-    return offset === 0
-      ? GAIN_DETECTION_NO_ENTRY
-      : base + Math.trunc(offset / ENTRY_STRIDE)
-  }
-
-  /**
-   * Encode a target arena index as a compact relative link from its source entry.
-   *
-   * @param {number} source
-   * @param {number} target
-   * @returns {number}
-   */
-  entryToOffset(source, target) {
-    return target === GAIN_DETECTION_NO_ENTRY
-      ? 0
-      : (target - source) * ENTRY_STRIDE
-  }
-
-  /**
-   * Resolve the next enabled gain-point entry through its compact relative link.
-   *
-   * @param {number} entry
-   * @returns {number}
+   * @param {i32} entry
+   * @returns {i32}
    */
   nextActive(entry) {
-    return this.offsetToEntry(entry, this.entries[entry].nextActiveOffset)
+    return this.entries[entry].nextActive
   }
 
   /**
-   * Resolve the next node in gain-index order from its compact relative link.
+   * Resolve the next node in gain-index order.
    *
-   * @param {number} entry
-   * @returns {number}
+   * @param {i32} entry
+   * @returns {i32}
    */
   nextByIndex(entry) {
-    return this.offsetToEntry(entry, this.entries[entry].nextByIndexOffset)
+    return this.entries[entry].nextByIndex
   }
 
   /**
-   * Resolve the previous node in gain-index order from its compact relative link.
+   * Resolve the previous node in gain-index order.
    *
-   * @param {number} entry
-   * @returns {number}
+   * @param {i32} entry
+   * @returns {i32}
    */
   previousByIndex(entry) {
-    return this.offsetToEntry(entry, this.entries[entry].previousByIndexOffset)
+    return this.entries[entry].previousByIndex
   }
 
   /**
-   * Store the compact relative link to the next active gain-point entry.
+   * Store the direct link to the next active gain-point entry.
    *
-   * @param {number} entry
-   * @param {number} target
+   * @param {i32} entry
+   * @param {i32} target
    */
   setNextActive(entry, target) {
-    this.entries[entry].nextActiveOffset = this.entryToOffset(entry, target)
+    this.entries[entry].nextActive = target
   }
 
   /**
-   * Store the compact relative link to the next gain point in index order.
+   * Store the direct link to the next gain point in index order.
    *
-   * @param {number} entry
-   * @param {number} target
+   * @param {i32} entry
+   * @param {i32} target
    */
   setNextByIndex(entry, target) {
-    this.entries[entry].nextByIndexOffset = this.entryToOffset(entry, target)
+    this.entries[entry].nextByIndex = target
   }
 
   /**
-   * Store the compact relative link to the previous gain point in index order.
+   * Store the direct link to the previous gain point in index order.
    *
-   * @param {number} entry
-   * @param {number} target
+   * @param {i32} entry
+   * @param {i32} target
    */
   setPreviousByIndex(entry, target) {
-    this.entries[entry].previousByIndexOffset = this.entryToOffset(
-      entry,
-      target
-    )
+    this.entries[entry].previousByIndex = target
   }
 
   /**

@@ -4,6 +4,10 @@ import { analyzeTones } from '../codec/analysis/tones/planning.js'
 import { BufferPool } from '../codec/state/storage.js'
 
 import { TONE_SYNTHESIS_SINE } from '../codec/core/tables.js'
+import {
+  TONE_HEADER_FREQUENCY_ARRAY_WORD,
+  TONE_HEADER_JOINT_ARRAY_WORD,
+} from '../codec/core/constants.js'
 
 const bits = new DataView(new ArrayBuffer(4))
 const MASK = 0xffffffffffffffffn
@@ -57,7 +61,7 @@ describe('ATRAC3plus detached tone analysis composition', () => {
     for (let channel = 0; channel < 2; channel++) {
       const previous = blocks[channel].toneSlots[3]
       previous.shared[1] = 1
-      previous.shared[0xd8] = channel
+      previous.shared[TONE_HEADER_FREQUENCY_ARRAY_WORD] = channel
       const record = previous.records[0]
       record.hasLeftFade = 1
       record.hasRightFade = 1
@@ -83,12 +87,12 @@ describe('ATRAC3plus detached tone analysis composition', () => {
       const bandCount = slot.shared[2]
       for (let word = 0; word < 3; word++) hash = mix(hash, slot.shared[word])
       for (let band = 0; band < bandCount; band++) {
-        hash = mix(hash, slot.shared[0xc6 + band])
-        hash = mix(hash, slot.shared[0xd8 + band])
+        hash = mix(hash, slot.shared[TONE_HEADER_JOINT_ARRAY_WORD + band])
+        hash = mix(hash, slot.shared[TONE_HEADER_FREQUENCY_ARRAY_WORD + band])
       }
       for (let band = bandCount; band < 16; band++) {
-        expect(slot.shared[0xc6 + band]).toBe(0)
-        expect(slot.shared[0xd8 + band]).toBe(0)
+        expect(slot.shared[TONE_HEADER_JOINT_ARRAY_WORD + band]).toBe(0)
+        expect(slot.shared[TONE_HEADER_FREQUENCY_ARRAY_WORD + band]).toBe(0)
       }
       for (const record of slot.records) {
         for (const value of [

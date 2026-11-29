@@ -318,9 +318,6 @@ export const DONE = 2
 /** Draining. */
 export const DRAINING = 1
 
-/** Entry stride. */
-export const ENTRY_STRIDE = 0x30
-
 /** Expand after. */
 export const EXPAND_AFTER = 2
 
@@ -386,21 +383,6 @@ export const GAIN_STEP_COUNT = GAIN_SCALE_STEP_COUNT
 
 /** Group count. */
 export const GROUP_COUNT = 8
-
-/** Header amplitude mode. */
-export const HEADER_AMPLITUDE_MODE = 1
-
-/** Header band count. */
-export const HEADER_BAND_COUNT = 2
-
-/** Header enable. */
-export const HEADER_ENABLE = 0
-
-/** Header frequency. */
-export const HEADER_FREQUENCY = 0xd8
-
-/** Header joint. */
-export const HEADER_JOINT = 0xc6
 
 /** In phase ratio. */
 export const IN_PHASE_RATIO = Math.fround(1 / 32768)
@@ -676,44 +658,41 @@ export const TONE_CROSSFADE_ENCODER_RESIDUAL = 0
 /** Tone detection DFT words. */
 export const TONE_DETECTION_DFT_WORDS = 132
 
-/** Tone header allocation pointer word. */
-export const TONE_HEADER_ALLOCATION_POINTER_WORD = 0xc3
-
 /** Tone header band count word. */
 export const TONE_HEADER_BAND_COUNT_WORD = 2
 
 /** Tone header enable word. */
 export const TONE_HEADER_ENABLE_WORD = 0
 
-/** Tone header frequency array word. */
-export const TONE_HEADER_FREQUENCY_ARRAY_WORD = 0xd8
-
-/** Tone header frequency enable word. */
-export const TONE_HEADER_FREQUENCY_ENABLE_WORD = 0xd6
-
-/** Tone header frequency mode word. */
-export const TONE_HEADER_FREQUENCY_MODE_WORD = 0xd7
-
-/** Tone header joint array word. */
-export const TONE_HEADER_JOINT_ARRAY_WORD = 0xc6
-
 /** Tone header joint enable word. */
-export const TONE_HEADER_JOINT_ENABLE_WORD = 0xc4
+export const TONE_HEADER_JOINT_ENABLE_WORD = 3
 
 /** Tone header joint mode word. */
-export const TONE_HEADER_JOINT_MODE_WORD = 0xc5
+export const TONE_HEADER_JOINT_MODE_WORD = 4
+
+/** Tone header joint array word. */
+export const TONE_HEADER_JOINT_ARRAY_WORD = 5
+
+/** Tone header frequency enable word. */
+export const TONE_HEADER_FREQUENCY_ENABLE_WORD = 21
+
+/** Tone header frequency mode word. */
+export const TONE_HEADER_FREQUENCY_MODE_WORD = 22
+
+/** Tone header frequency array word. */
+export const TONE_HEADER_FREQUENCY_ARRAY_WORD = 23
 
 /** Tone header mode word. */
 export const TONE_HEADER_MODE_WORD = 1
 
-/** Tone header swap array word. */
-export const TONE_HEADER_SWAP_ARRAY_WORD = 0xea
-
 /** Tone header swap enable word. */
-export const TONE_HEADER_SWAP_ENABLE_WORD = 0xe8
+export const TONE_HEADER_SWAP_ENABLE_WORD = 39
 
 /** Tone header swap mode word. */
-export const TONE_HEADER_SWAP_MODE_WORD = 0xe9
+export const TONE_HEADER_SWAP_MODE_WORD = 40
+
+/** Tone header swap array word. */
+export const TONE_HEADER_SWAP_ARRAY_WORD = 41
 
 /** Tone invalid bits. */
 export const TONE_INVALID_BITS = 0x4000
@@ -746,7 +725,7 @@ export const TONE_RESIDUAL_SLOT = 4
 export const TONE_RETENTION_RATIO = Math.fround(0.9)
 
 /** Tone shared words. */
-export const TONE_SHARED_WORDS = 250
+export const TONE_SHARED_WORDS = 57
 
 /** Tone slot count. */
 export const TONE_SLOT_COUNT = 5
