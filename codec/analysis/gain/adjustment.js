@@ -1257,7 +1257,6 @@ function planGainOverflowReduction(
     scratch
   )
   overflow.candidateCount = overflow.terminalCount
-  overflow.candidateSyntaxBits.fill(-1, 0, overflow.candidateCount)
   for (let index = 0; index < overflow.candidateCount; index++) {
     const state = overflow.terminalIndices[index]
     overflow.candidateStateIndices[index] = state
@@ -1302,7 +1301,6 @@ function planGainOverflowReduction(
       coreMode,
       scratch
     )
-    overflow.candidateSyntaxBits[incumbentCandidate] = incumbentBits
 
     loadGainOverflowState(
       overflow,
@@ -1316,7 +1314,6 @@ function planGainOverflowReduction(
       scratch.syntaxPricing.incumbentModes,
       scratch.syntaxPricing.workspace
     )
-    overflow.candidateSyntaxBits[unrestrictedCandidate] = candidateBits
     if (
       candidateBits <= incumbentBits &&
       overflow.candidateDifferenceEnergies[unrestrictedCandidate] <

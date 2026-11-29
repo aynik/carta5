@@ -724,8 +724,6 @@ function buildActiveList(arena, generation, count) {
   let activeHead = ANALYSIS_GAIN_DETECTION_NO_ENTRY
   for (let index = 0; index < count; index++) {
     const entry = generationSlot(generation, index)
-    if (arena.previousByIndex(entry) !== ANALYSIS_GAIN_DETECTION_NO_ENTRY)
-      continue
     arena.setNextActive(entry, activeHead)
     activeHead = entry
   }
@@ -1715,17 +1713,8 @@ function detectGainBand(persisted, analysis, spanShift, scratch, record) {
     ANALYSIS_GAIN_DETECTION_CURRENT,
     state.pointCounts[ANALYSIS_GAIN_DETECTION_CURRENT]
   )
-  const nextTail = buildByIndexList(
-    arena,
-    scratch.sentinels,
-    ANALYSIS_GAIN_DETECTION_NEXT,
-    ANALYSIS_GAIN_DETECTION_NEXT,
-    state.pointCounts[ANALYSIS_GAIN_DETECTION_NEXT]
-  )
   state.duplicateCounts[ANALYSIS_GAIN_DETECTION_CURRENT] =
     duplicateKeyCountReverse(arena, currentTail)
-  state.duplicateCounts[ANALYSIS_GAIN_DETECTION_NEXT] =
-    duplicateKeyCountReverse(arena, nextTail)
   fillDeltaSumsReverse(arena, currentTail, scratch.deltaSums)
   state.disabledCounts[ANALYSIS_GAIN_DETECTION_NEXT] = 0
   setSentinelNextActive(
@@ -1744,15 +1733,6 @@ function detectGainBand(persisted, analysis, spanShift, scratch, record) {
     scratch
   )
 
-  for (
-    let entry = 0;
-    entry < state.pointCounts[ANALYSIS_GAIN_DETECTION_PREVIOUS];
-    entry++
-  ) {
-    const point =
-      arena.entries[generationSlot(ANALYSIS_GAIN_DETECTION_PREVIOUS, entry)]
-    if (point.disabled !== 0) point.nextByIndexOffset = 0
-  }
   const eventCount = collectDeltaEvents(
     arena,
     sentinelNextByIndex(scratch.sentinels, ANALYSIS_GAIN_DETECTION_PREVIOUS),

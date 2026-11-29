@@ -665,9 +665,6 @@ export const SPECTRUM_CODE_TABLE_COUNT = 8
 /** Spectrum mode count. */
 export const SPECTRUM_MODE_COUNT = 7
 
-/** Spectrum table index. */
-export const SPECTRUM_TABLE_INDEX = 1
-
 /** State gain analysis current. */
 export const STATE_GAIN_ANALYSIS_CURRENT = 1
 

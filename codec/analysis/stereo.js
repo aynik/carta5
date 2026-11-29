@@ -396,12 +396,7 @@ export function applyIntensityStereo(
         continue
       }
       const ratio = scratch.powers[channel] / sumPower
-      let scale = Math.sqrt(ratio)
-      if (Number.isNaN(scale)) {
-        scale = Math.sqrt(ratio)
-        sumPower = Math.fround(sumPower)
-      }
-      scratch.nextScales[channel][band] = Math.fround(scale * 0.25)
+      scratch.nextScales[channel][band] = Math.fround(Math.sqrt(ratio) * 0.25)
     }
     for (let channel = 0; channel < 2; channel++) {
       const offset = channel * ANALYSIS_INTENSITY_BAND_COUNT + band

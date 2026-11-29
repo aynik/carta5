@@ -1,7 +1,6 @@
 /** Configurable polyphase quadrature-mirror analysis and synthesis. */
 
 import {
-  QMF_ANALYSIS_MODULATION_SCALE,
   QMF_ANALYSIS_START_SAMPLE,
   QMF_ANALYSIS_STEP_SAMPLES,
   QMF_ANALYSIS_TERMS,
@@ -17,8 +16,6 @@ import {
   QMF_ANALYSIS_ODD_PI_OVER_64_COSINES,
   QMF_ANALYSIS_PI_OVER_8_BUTTERFLY_SCALES,
   QMF_ANALYSIS_FILTER_COEFFICIENTS,
-  QMF_ANALYSIS_MODULATION_COEFFICIENTS,
-  QMF_ANALYSIS_SAMPLE_OFFSETS,
   QMF_SYNTHESIS_DELAY_COMPONENTS,
   QMF_SYNTHESIS_DELAY_ROW_OFFSETS,
   QMF_SYNTHESIS_FILTER_COEFFICIENTS,
@@ -384,60 +381,9 @@ export function analyzeQmf(input, outputBands, scratch) {
   for (let sample = 0; sample < sampleCount; sample++) {
     const inputOffset =
       QMF_ANALYSIS_START_SAMPLE + sample * QMF_ANALYSIS_STEP_SAMPLES
-    if (QMF_BANDS === 2) {
-      for (let component = 0; component < QMF_BANDS; component++) {
-        const termOffset = component * QMF_ANALYSIS_TERMS
-        let sum = 0
-        for (let term = 0; term < QMF_ANALYSIS_TERMS; term++) {
-          const index = termOffset + term
-          sum +=
-            input[inputOffset + QMF_ANALYSIS_SAMPLE_OFFSETS[index]] *
-            QMF_ANALYSIS_FILTER_COEFFICIENTS[index]
-        }
-        extended[component] = sum
-      }
-      for (let band = 0; band < QMF_BANDS; band++) {
-        const coefficientOffset = band * QMF_BANDS
-        let sum = 0
-        for (let component = 0; component < QMF_BANDS; component++) {
-          sum +=
-            extended[component] *
-            QMF_ANALYSIS_MODULATION_COEFFICIENTS[coefficientOffset + component]
-        }
-        outputBands[band][sample] = sum * QMF_ANALYSIS_MODULATION_SCALE
-      }
-      continue
-    }
-    if (QMF_BANDS === 16) {
-      filter16Band(input, inputOffset, polyphase, extended)
-      modulate16Band(polyphase, extended, bands)
-      for (let band = 0; band < QMF_BANDS; band++) {
-        outputBands[band][sample] = bands[band]
-      }
-      continue
-    }
-
-    for (let component = 0; component < QMF_BANDS; component++) {
-      const termOffset = component * QMF_ANALYSIS_TERMS
-      let sum = 0
-      for (let term = 0; term < QMF_ANALYSIS_TERMS; term++) {
-        const index = termOffset + term
-        sum +=
-          input[inputOffset + QMF_ANALYSIS_SAMPLE_OFFSETS[index]] *
-          QMF_ANALYSIS_FILTER_COEFFICIENTS[index]
-      }
-      polyphase[component] = sum
-    }
-
+    filter16Band(input, inputOffset, polyphase, extended)
+    modulate16Band(polyphase, extended, bands)
     for (let band = 0; band < QMF_BANDS; band++) {
-      const coefficientOffset = band * QMF_BANDS
-      let sum = 0
-      for (let component = 0; component < QMF_BANDS; component++) {
-        sum +=
-          polyphase[component] *
-          QMF_ANALYSIS_MODULATION_COEFFICIENTS[coefficientOffset + component]
-      }
-      bands[band] = sum * QMF_ANALYSIS_MODULATION_SCALE
       outputBands[band][sample] = bands[band]
     }
   }
@@ -557,39 +503,24 @@ export function synthesizeQmf(inputBands, delay, delayRow, output, scratch) {
     for (let outputSample = 0; outputSample < QMF_BANDS; outputSample++) {
       const termOffset = outputSample * QMF_SYNTHESIS_TERMS
       let sum = 0
-      if (QMF_BANDS === 16) {
-        for (let term = 0; term < QMF_SYNTHESIS_TERMS; term += 2) {
-          const first = termOffset + term
-          const second = first + 1
-          const firstRow =
-            (delayRow + QMF_SYNTHESIS_DELAY_ROW_OFFSETS[first]) %
-            QMF_SYNTHESIS_DELAY_ROWS
-          const secondRow =
-            (delayRow + QMF_SYNTHESIS_DELAY_ROW_OFFSETS[second]) %
-            QMF_SYNTHESIS_DELAY_ROWS
-          sum = float32Round(
-            delay[
-              firstRow * QMF_BANDS + QMF_SYNTHESIS_DELAY_COMPONENTS[first]
-            ] *
-              QMF_SYNTHESIS_FILTER_COEFFICIENTS[first] +
-              delay[
-                secondRow * QMF_BANDS + QMF_SYNTHESIS_DELAY_COMPONENTS[second]
-              ] *
-                QMF_SYNTHESIS_FILTER_COEFFICIENTS[second] +
-              sum
-          )
-        }
-        output[outputOffset + outputSample] = sum
-        continue
-      }
-      for (let term = 0; term < QMF_SYNTHESIS_TERMS; term++) {
-        const index = termOffset + term
-        const row =
-          (delayRow + QMF_SYNTHESIS_DELAY_ROW_OFFSETS[index]) %
+      for (let term = 0; term < QMF_SYNTHESIS_TERMS; term += 2) {
+        const first = termOffset + term
+        const second = first + 1
+        const firstRow =
+          (delayRow + QMF_SYNTHESIS_DELAY_ROW_OFFSETS[first]) %
           QMF_SYNTHESIS_DELAY_ROWS
-        sum +=
-          delay[row * QMF_BANDS + QMF_SYNTHESIS_DELAY_COMPONENTS[index]] *
-          QMF_SYNTHESIS_FILTER_COEFFICIENTS[index]
+        const secondRow =
+          (delayRow + QMF_SYNTHESIS_DELAY_ROW_OFFSETS[second]) %
+          QMF_SYNTHESIS_DELAY_ROWS
+        sum = float32Round(
+          delay[firstRow * QMF_BANDS + QMF_SYNTHESIS_DELAY_COMPONENTS[first]] *
+            QMF_SYNTHESIS_FILTER_COEFFICIENTS[first] +
+            delay[
+              secondRow * QMF_BANDS + QMF_SYNTHESIS_DELAY_COMPONENTS[second]
+            ] *
+              QMF_SYNTHESIS_FILTER_COEFFICIENTS[second] +
+            sum
+        )
       }
       output[outputOffset + outputSample] = sum
     }

@@ -14,7 +14,6 @@ import {
   BAND_STRIDE,
   GAIN_HISTORY_SAMPLES,
   GAIN_POINT_ENTRY_COUNT,
-  GAIN_POINT_GROUP_ENTRIES,
   GAIN_POINT_GROUPS,
   SCALE_HISTORY_BANDS,
   TONE_SLOT_COUNT,
@@ -201,27 +200,6 @@ export class GainPointArena {
     for (const field of GAIN_POINT_FIELDS) {
       this[field] = new Int32Array(GAIN_POINT_ENTRY_COUNT)
     }
-  }
-
-  /**
-   * Translate a gain-point ordinal into its flat arena offset.
-   *
-   * @param {number} group
-   * @param {number} index
-   * @returns {number}
-   */
-  offset(group, index) {
-    if (
-      !Number.isInteger(group) ||
-      !Number.isInteger(index) ||
-      group < 0 ||
-      group >= GAIN_POINT_GROUPS ||
-      index < 0 ||
-      index >= GAIN_POINT_GROUP_ENTRIES
-    ) {
-      throw new RangeError('ATRAC3plus gain point is outside its fixed arena')
-    }
-    return group * GAIN_POINT_GROUP_ENTRIES + index
   }
 
   /**

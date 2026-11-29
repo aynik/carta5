@@ -315,7 +315,6 @@ export class ToneAnalysisScratch {
       Array.from({ length: ANALYSIS_BANDS }, () => new ToneGate())
     )
     this.gatePresent = new Uint8Array(CODING_UNIT_MAX_CHANNELS * ANALYSIS_BANDS)
-    this.clearJointMix = new Uint8Array(ANALYSIS_BANDS)
     this.mixed = new Float32Array(MDCT_TIME_SAMPLE_COUNT)
     this.primarySpectrum = new Float32Array(TONE_DETECTION_DFT_WORDS)
     this.secondarySpectrum = new Float32Array(TONE_DETECTION_DFT_WORDS)

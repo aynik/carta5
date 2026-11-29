@@ -138,29 +138,6 @@ export function spectrumBitstreamCodeTableIndex(
 }
 
 /**
- * Permissive candidate-pricing remap used by allocation search.
- *
- * @param {number} tableContext Entropy-table context.
- * @param {number} mode Quantization mode.
- * @param {number} codeTableValue Stored selector.
- * @param {number} spectrumTableIndex Spectrum table family.
- * @returns {number} Candidate-pricing selector.
- */
-export function spectrumCostCodeTableIndex(
-  tableContext,
-  mode,
-  codeTableValue,
-  spectrumTableIndex
-) {
-  if (spectrumTableIndex !== 0) return codeTableValue
-  const index =
-    ((tableContext & 1) * SPECTRUM_MODE_COUNT + mode - 1) *
-      CODE_TABLE_MODE_STRIDE +
-    codeTableValue
-  return SPECTRUM_CODE_TABLE_INDICES[index] ?? 0
-}
-
-/**
  * Group signed low-byte coefficients into packed entropy symbols.
  *
  * @param {Uint16Array} source Unsigned coefficient symbols.

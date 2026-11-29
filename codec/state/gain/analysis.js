@@ -554,7 +554,6 @@ export class GainOverflowScratch {
     this.terminalIndices = new Uint32Array(stateCapacity)
     this.candidateStateIndices = new Uint32Array(stateCapacity)
     this.candidateDifferenceEnergies = new Float64Array(stateCapacity)
-    this.candidateSyntaxBits = new Int32Array(stateCapacity)
     this.hashSlots = new Uint32Array(hashCapacity)
     this.hashMask = hashCapacity - 1
     this.dropEntries = new Int32Array(GAIN_SLOT_COUNT)

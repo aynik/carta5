@@ -2,7 +2,6 @@
 
 import {
   groupSpectrumCoefficients,
-  spectrumCostCodeTableIndex,
   spectrumDescriptor,
 } from '../syntax/spectrum/coding.js'
 import { spectrumQuantizedKey } from '../state/spectrum/pricing.js'
@@ -19,7 +18,6 @@ import {
   SPECTRUM_PRICING_EMPTY_KEY,
   SPECTRUM_PRICING_MODE_COUNT,
   SPECTRUM_PRICING_SYMBOL_COUNT,
-  SPECTRUM_TABLE_INDEX,
 } from '../core/constants.js'
 import { repriceCodeTableSection } from '../syntax/code-table/writer.js'
 
@@ -58,12 +56,7 @@ import { repriceCodeTableSection } from '../syntax/code-table/writer.js'
 function buildCandidateDescriptors(context, mode) {
   return Array.from(
     { length: SPECTRUM_PRICING_CANDIDATE_COUNT },
-    (_unused, slot) =>
-      spectrumDescriptor(
-        context,
-        mode,
-        spectrumCostCodeTableIndex(context, mode, slot, SPECTRUM_TABLE_INDEX)
-      )
+    (_unused, slot) => spectrumDescriptor(context, mode, slot)
   )
 }
 

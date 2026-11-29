@@ -248,7 +248,6 @@ function measureToneFramePower(channelCount, scratch) {
  */
 function planToneGates(selectedBandCount, scratch) {
   scratch.gatePresent.fill(0)
-  scratch.clearJointMix.fill(0)
   scratch.resolvedJointFlags.set(scratch.jointFlags)
   scratch.resolvedMixFlags.set(scratch.mixFlags)
   for (let band = 0; band < selectedBandCount; band++) {
@@ -269,7 +268,6 @@ function planToneGates(selectedBandCount, scratch) {
       first.startIndex !== second.startIndex ||
       first.endIndex !== second.endIndex
     if (scratch.jointFlags[band] !== 0 && differs) {
-      scratch.clearJointMix[band] = 1
       scratch.resolvedJointFlags[band] = 0
       scratch.resolvedMixFlags[band] = 0
     }
