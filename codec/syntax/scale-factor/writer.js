@@ -33,10 +33,8 @@ import {
   SHAPE_CODEBOOK_COUNT,
   SCALE_FACTOR_SHAPE_CODEBOOK_STRIDE,
 } from '../../core/constants.js'
-import {
-  ScaleFactorCodingPlan,
-  validateScaleFactorChannels,
-} from '../../state/scale-factor.js'
+import { ScaleFactorCodingPlan } from '../../state/scale-factor.js'
+import { validateCodingUnitChannels } from '../../state/shared.js'
 
 /**
  * Validate active scale-factor and shape counts and return the coded band count.
@@ -625,7 +623,7 @@ function planSecondary(block, blocks, count, destination, scratch) {
  * @returns {ScaleFactorCodingPlan} Selected coding plan.
  */
 export function planScaleFactorSection(blocks, shared, destination) {
-  validateScaleFactorChannels(blocks)
+  validateCodingUnitChannels(blocks, 'scale factors', false)
   if (!(destination instanceof ScaleFactorCodingPlan)) {
     throw new TypeError(
       'ATRAC3plus scale-factor planning requires fixed storage'
@@ -799,7 +797,7 @@ function packSecondary(block, primary, count, mode, sink) {
  * @returns {void}
  */
 export function packScaleFactorSection(blocks, count, sink) {
-  validateScaleFactorChannels(blocks)
+  validateCodingUnitChannels(blocks, 'scale factors', false)
   if (
     !Number.isInteger(count) ||
     count < 1 ||

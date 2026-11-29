@@ -200,6 +200,8 @@ class WordLengthCostWork {
     this.rowPlanWidths = new Int32Array(4)
     this.rowPlanBases = new Int32Array(4)
     this.rowPlanPayloadBits = new Int32Array(4)
+    this.previousRowValues = new Int32Array(4)
+    this.tailBandCounts = new Int32Array(4)
     this.rangeLeads = new Int32Array(3)
     this.rangeBases = new Int32Array(3)
   }
@@ -333,31 +335,5 @@ export class WordLengthAccountingTransaction {
       bits += this.plans[channel].bits
     }
     return bits
-  }
-}
-
-/**
- * Validate the local mono/stereo channel view used by word-length syntax.
- *
- * @param {EncodeChannelState[]} blocks Coding-unit channels in ordinal order.
- * @returns {void}
- */
-export function validateWordLengthChannels(blocks) {
-  if (
-    !Array.isArray(blocks) ||
-    blocks.length < 1 ||
-    blocks.length > CODING_UNIT_MAX_CHANNELS
-  ) {
-    throw new RangeError('ATRAC3plus word lengths require one or two channels')
-  }
-  for (let channel = 0; channel < blocks.length; channel++) {
-    const block = blocks[channel]
-    if (
-      !block ||
-      block.channelOrdinal !== channel ||
-      block.primaryChannelOrdinal >= blocks.length
-    ) {
-      throw new RangeError('ATRAC3plus word-length channel topology is invalid')
-    }
   }
 }

@@ -1,6 +1,6 @@
 /** ATRAC3plus word-length sidechain pricing, transactions, and emission. */
 
-import { writeCanonicalSymbol } from '../entropy.js'
+import { lowestCostMode, writeCanonicalSymbolOrThrow } from '../entropy.js'
 import {
   WORD_LENGTH_CODEBOOKS,
   SHAPE_INDEX_BY_QUANTIZATION_UNIT,
@@ -27,10 +27,8 @@ import {
   WORD_LENGTH_FORBIDDEN_BITS,
   WORD_MASK,
 } from '../../core/constants.js'
-import {
-  WordLengthAccountingTransaction,
-  validateWordLengthChannels,
-} from '../../state/word-length.js'
+import { WordLengthAccountingTransaction } from '../../state/word-length.js'
+import { validateCodingUnitChannels } from '../../state/shared.js'
 
 /**
  * Map a channel and delta-mode variant into the flat cost table.
@@ -80,22 +78,6 @@ function prefixEnd(mask, count) {
   const prefix = count >= 32 ? 0xffffffff : (2 ** count - 1) >>> 0
   const value = (mask & prefix) >>> 0
   return value === 0 ? 0 : 32 - Math.clz32(value)
-}
-
-/**
- * Return the first candidate mode attaining the minimum cost within the requested prefix.
- *
- * @param {Int32Array} costs
- * @param {i32} [count]
- * @returns {i32}
- * @nativeUnchecked Internal syntax candidates bound the table and work indices.
- */
-function lowestCostMode(costs, count = costs.length) {
-  let selected = 0
-  for (let mode = 1; mode < count; mode++) {
-    if (costs[mode] < costs[selected]) selected = mode
-  }
-  return selected
 }
 
 /**
@@ -882,7 +864,7 @@ function refreshDeltaModeIncremental(scratch, changedBand, refreshMask, work) {
     }
     if (scratch.rowNegativeCounts[row] !== 0) continue
     const values = scratch.rows[row]
-    const oldValue = work.rowCosts[row]
+    const oldValue = work.previousRowValues[row]
     const newValue = values[changedBand]
     if (oldValue === newValue) continue
     const leftOld =
@@ -1356,7 +1338,7 @@ export function planWordLengthSection(
   sideDataBandCount,
   destination
 ) {
-  validateWordLengthChannels(blocks)
+  validateCodingUnitChannels(blocks, 'word lengths')
   validateGeometry(bandLimit, sideDataBandCount)
   if (!(destination instanceof WordLengthAccountingTransaction)) {
     throw new TypeError(
@@ -1393,7 +1375,7 @@ export function planWordLengthSection(
  * @returns {WordLengthAccountingTransaction} The destination transaction.
  */
 export function planRawWordLengthSection(blocks, bandLimit, destination) {
-  validateWordLengthChannels(blocks)
+  validateCodingUnitChannels(blocks, 'word lengths')
   validateGeometry(bandLimit, 0)
   if (!(destination instanceof WordLengthAccountingTransaction)) {
     throw new TypeError(
@@ -1437,12 +1419,12 @@ function rebuildChangedRowSplits(
     (scratch.rowNegativeCounts[2] === 0 ? 4 : 0) |
     (scratch.rowNegativeCounts[3] === 0 ? 8 : 0)
   for (let row = 0; row < 4; row++) {
-    work.rowCosts[row] = scratch.rows[row][changedBand]
+    work.previousRowValues[row] = scratch.rows[row][changedBand]
   }
   scratch.rows[0][changedBand] = newValue
   updateRowMask(scratch, 0, changedBand, newValue)
   for (let row = 1; row < 4; row++) {
-    const oldValue = work.rowCosts[row]
+    const oldValue = work.previousRowValues[row]
     const value = newValue - deltaCurveValue(channelOrdinal, row, changedBand)
     if (oldValue >= 0 && value < 0) scratch.rowNegativeCounts[row]++
     else if (oldValue < 0 && value >= 0) scratch.rowNegativeCounts[row]--
@@ -1474,12 +1456,12 @@ function rebuildChangedRowSplits(
       row,
       channelOrdinal,
       bandLimit,
-      work.adjustedCosts
+      work.tailBandCounts
     )
     let countsChanged = !wasEnabled
     for (let column = 0; column < 4; column++) {
       if (
-        scratch.bandCounts[baseSlot + column] !== work.adjustedCosts[column]
+        scratch.bandCounts[baseSlot + column] !== work.tailBandCounts[column]
       ) {
         countsChanged = true
       }
@@ -1487,7 +1469,7 @@ function rebuildChangedRowSplits(
     if (countsChanged) {
       refreshMask |= 1 << row
       for (let column = 0; column < 4; column++) {
-        scratch.bandCounts[baseSlot + column] = work.adjustedCosts[column]
+        scratch.bandCounts[baseSlot + column] = work.tailBandCounts[column]
       }
       buildMapIndices(scratch, baseSlot)
     }
@@ -1644,6 +1626,8 @@ export function repriceWordLengthSection(
   return candidateBits
 }
 
+const WORD_LENGTH_SYMBOL_ERROR = 'ATRAC3plus word-length symbol is not packable'
+
 /**
  * Emit one word-length residual from the selected canonical codebook, rejecting forbidden symbols.
  *
@@ -1652,9 +1636,12 @@ export function repriceWordLengthSection(
  * @param {BitWriter|BitCounter} sink
  */
 function writeCanonical(codebook, symbol, sink) {
-  if (!writeCanonicalSymbol(WORD_LENGTH_CODEBOOKS[codebook], symbol, sink)) {
-    throw new RangeError('ATRAC3plus word-length symbol is not packable')
-  }
+  writeCanonicalSymbolOrThrow(
+    WORD_LENGTH_CODEBOOKS[codebook],
+    symbol,
+    sink,
+    WORD_LENGTH_SYMBOL_ERROR
+  )
 }
 
 /**
@@ -1678,24 +1665,6 @@ function packTail(plan, channelOrdinal, bandLimit, zeroCountIsFull, sink) {
 }
 
 /**
- * Emit secondary-channel literal tail values when they cannot be represented by a uniform run.
- *
- * @param {ArrayLike<number>} values
- * @param {WordLengthCodingPlan} plan
- * @param {number} channelOrdinal
- * @param {number} bandLimit
- * @param {BitWriter|BitCounter} sink
- */
-function packTailLiterals(values, plan, channelOrdinal, bandLimit, sink) {
-  if (channelOrdinal !== 1 || plan.tailMode !== TAIL_MODE_ONES_OR_BITS) {
-    return
-  }
-  for (let band = plan.tailCount; band < bandLimit; band++) {
-    sink.write(values[band], 1)
-  }
-}
-
-/**
  * Convert an absolute word length to the residual emitted by the selected curve.
  *
  * @param {ArrayLike<number>} values
@@ -1712,35 +1681,28 @@ function encodedCurveValue(values, channelOrdinal, delta, band) {
  * Emit a primary curve predictor, literal lead, residual row, and optional tail.
  *
  * @param {ArrayLike<number>} values
- * @param {number} channelOrdinal
  * @param {number} bandLimit
  * @param {WordLengthCodingPlan} plan
  * @param {BitWriter|BitCounter} sink
  */
-function packCurve(values, channelOrdinal, bandLimit, plan, sink) {
+function packCurve(values, bandLimit, plan, sink) {
   sink.write(plan.delta, 2)
-  packTail(plan, channelOrdinal, bandLimit, true, sink)
+  packTail(plan, 0, bandLimit, true, sink)
   const count = plan.tailCount
   if (count > 0) {
     sink.write(plan.lead, 5)
     sink.write(plan.width, 2)
     sink.write(plan.base, 3)
     for (let band = 0; band < plan.lead; band++) {
-      sink.write(encodedCurveValue(values, channelOrdinal, plan.delta, band), 3)
+      sink.write(encodedCurveValue(values, 0, plan.delta, band), 3)
     }
     if (plan.width > 0) {
       for (let band = plan.lead; band < count; band++) {
         sink.write(
-          encodedCurveValue(values, channelOrdinal, plan.delta, band) -
-            plan.base,
+          encodedCurveValue(values, 0, plan.delta, band) - plan.base,
           plan.width
         )
       }
-    }
-  }
-  if (channelOrdinal === 1 && plan.tailMode === TAIL_MODE_ONES_OR_BITS) {
-    for (let band = count; band < bandLimit; band++) {
-      sink.write(encodedCurveValue(values, channelOrdinal, plan.delta, band), 1)
     }
   }
 }
@@ -1749,13 +1711,12 @@ function packCurve(values, channelOrdinal, bandLimit, plan, sink) {
  * Emit a primary predefined shape, grouped residuals, and optional tail.
  *
  * @param {ArrayLike<number>} values
- * @param {number} channelOrdinal
  * @param {number} bandLimit
  * @param {WordLengthCodingPlan} plan
  * @param {BitWriter|BitCounter} sink
  */
-function packShape(values, channelOrdinal, bandLimit, plan, sink) {
-  packTail(plan, channelOrdinal, bandLimit, false, sink)
+function packShape(values, bandLimit, plan, sink) {
+  packTail(plan, 0, bandLimit, false, sink)
   const count = plan.tailCount
   if (count > 0) {
     sink.write(plan.pairFlag, 1)
@@ -1802,7 +1763,6 @@ function packShape(values, channelOrdinal, bandLimit, plan, sink) {
       }
     }
   }
-  packTailLiterals(values, plan, channelOrdinal, bandLimit, sink)
 }
 
 /**
@@ -1836,24 +1796,16 @@ function packDelta(values, channelOrdinal, bandLimit, plan, sink) {
 }
 
 /**
- * Emit the selected raw or predicted word-length syntax for one primary or secondary channel.
+ * Emit the selected inter-channel predicted word-length syntax for a secondary channel.
  *
  * @param {ArrayLike<number>} values
  * @param {ArrayLike<number>} baseValues
- * @param {number} channelOrdinal
  * @param {number} bandLimit
  * @param {WordLengthCodingPlan} plan
  * @param {BitWriter|BitCounter} sink
  */
-function packChannel(
-  values,
-  baseValues,
-  channelOrdinal,
-  bandLimit,
-  plan,
-  sink
-) {
-  packTail(plan, channelOrdinal, bandLimit, false, sink)
+function packChannel(values, baseValues, bandLimit, plan, sink) {
+  packTail(plan, 1, bandLimit, false, sink)
   const count = plan.tailCount
   if (count > 0) {
     sink.write(plan.codebook, 2)
@@ -1875,7 +1827,11 @@ function packChannel(
       previousBase = base
     }
   }
-  packTailLiterals(values, plan, channelOrdinal, bandLimit, sink)
+  if (plan.tailMode === TAIL_MODE_ONES_OR_BITS) {
+    for (let band = count; band < bandLimit; band++) {
+      sink.write(values[band], 1)
+    }
+  }
 }
 
 /**
@@ -1900,23 +1856,16 @@ function packWordLengthPlans(blocks, bandLimit, plans, sink) {
         }
         break
       case 1:
-        packCurve(values, block.channelOrdinal, bandLimit, plan, sink)
+        packCurve(values, bandLimit, plan, sink)
         break
       case 2:
-        packShape(values, block.channelOrdinal, bandLimit, plan, sink)
+        packShape(values, bandLimit, plan, sink)
         break
       case 3:
         packDelta(values, block.channelOrdinal, bandLimit, plan, sink)
         break
       case 4:
-        packChannel(
-          values,
-          primaryValues,
-          block.channelOrdinal,
-          bandLimit,
-          plan,
-          sink
-        )
+        packChannel(values, primaryValues, bandLimit, plan, sink)
         break
       default:
         throw new RangeError('ATRAC3plus word-length plan kind is invalid')
@@ -1932,7 +1881,7 @@ function packWordLengthPlans(blocks, bandLimit, plans, sink) {
  * @param {BitWriter|BitCounter} sink
  */
 function validatePackRequest(blocks, transaction, sink) {
-  validateWordLengthChannels(blocks)
+  validateCodingUnitChannels(blocks, 'word lengths')
   if (
     !(transaction instanceof WordLengthAccountingTransaction) ||
     !transaction.initialized ||

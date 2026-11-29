@@ -204,29 +204,3 @@ export class CodeTableAccountingTransaction {
     return this.accountedBits
   }
 }
-
-/**
- * Validate the local mono/stereo channel view used by code-table syntax.
- *
- * @param {EncodeChannelState[]} blocks Coding-unit channels in ordinal order.
- * @returns {void}
- */
-export function validateCodeTableChannels(blocks) {
-  if (
-    !Array.isArray(blocks) ||
-    blocks.length < 1 ||
-    blocks.length > CODING_UNIT_MAX_CHANNELS
-  ) {
-    throw new RangeError('ATRAC3plus code tables require one or two channels')
-  }
-  for (let channel = 0; channel < blocks.length; channel++) {
-    const block = blocks[channel]
-    if (
-      !block ||
-      block.channelOrdinal !== channel ||
-      block.primaryChannelOrdinal >= blocks.length
-    ) {
-      throw new RangeError('ATRAC3plus code-table channel topology is invalid')
-    }
-  }
-}

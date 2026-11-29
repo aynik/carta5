@@ -318,3 +318,31 @@ export class ChannelSyntaxState {
     destination.spectralNoiseLevelIndices.set(this.spectralNoiseLevelIndices)
   }
 }
+
+/**
+ * Validate the local mono/stereo channel view used by coding-unit syntax planners.
+ *
+ * @param {EncodeChannelState[]} blocks Coding-unit channels in ordinal order.
+ * @param {string} label Section name for diagnostic messages.
+ * @param {boolean} [checkPrimary=true] Whether to verify `primaryChannelOrdinal` bounds.
+ * @returns {void}
+ */
+export function validateCodingUnitChannels(blocks, label, checkPrimary = true) {
+  if (
+    !Array.isArray(blocks) ||
+    blocks.length < 1 ||
+    blocks.length > CODING_UNIT_MAX_CHANNELS
+  ) {
+    throw new RangeError(`ATRAC3plus ${label} require one or two channels`)
+  }
+  for (let channel = 0; channel < blocks.length; channel++) {
+    const block = blocks[channel]
+    if (
+      !block ||
+      block.channelOrdinal !== channel ||
+      (checkPrimary && block.primaryChannelOrdinal >= blocks.length)
+    ) {
+      throw new RangeError(`ATRAC3plus ${label} channel topology is invalid`)
+    }
+  }
+}

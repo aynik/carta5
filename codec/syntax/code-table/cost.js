@@ -1,6 +1,6 @@
 /** ATRAC3plus spectral code-table pricing and incremental cost state. */
 
-import { packableSymbolBits } from '../entropy.js'
+import { lowestCostMode, packableSymbolBits } from '../entropy.js'
 import {
   CODE_TABLE_CODEBOOKS,
   CODE_TABLE_FIXED_WIDTHS,
@@ -63,20 +63,6 @@ function huffmanBits(codebook, symbol) {
  */
 export function maskedCodeTableDelta(value, reference, codebook) {
   return (value - reference) & (codebook.length - 1)
-}
-
-/**
- * Return the first mode attaining the minimum measured cost, preserving deterministic ties.
- *
- * @param {ArrayLike<number>} costs
- * @returns {number}
- */
-function lowestCostMode(costs) {
-  let selected = 0
-  for (let mode = 1; mode < costs.length; mode++) {
-    if (costs[mode] < costs[selected]) selected = mode
-  }
-  return selected
 }
 
 /**
@@ -447,6 +433,21 @@ export class CodeTableCodingCostState {
   }
 
   /**
+   * Return the lower of implicit-full and explicit-prefix bit costs for one mode.
+   *
+   * @param {i32} mode Code-table packing mode.
+   * @returns {i32} Best counted cost in bits.
+   */
+  modeCountedBits(mode) {
+    const full = this.fullBits[mode] + CODE_TABLE_COUNT_FLAG_BITS
+    const explicit =
+      this.prefixBits[mode] +
+      CODE_TABLE_COUNT_FLAG_BITS +
+      CODE_TABLE_EXPLICIT_COUNT_BITS
+    return explicit < full ? explicit : full
+  }
+
+  /**
    * Select implicit-full or explicit-prefix counting for one mode.
    *
    * @param {number} mode Code-table packing mode.
@@ -484,26 +485,15 @@ export class CodeTableCodingCostState {
     }
     const costs = this.bandBits
     for (let mode = 0; mode < 3; mode++) {
-      const full = this.fullBits[mode] + CODE_TABLE_COUNT_FLAG_BITS
-      const explicit =
-        this.prefixBits[mode] +
-        CODE_TABLE_COUNT_FLAG_BITS +
-        CODE_TABLE_EXPLICIT_COUNT_BITS
-      costs[mode] = Math.min(full, explicit)
+      costs[mode] = this.modeCountedBits(mode)
     }
     if (this.channelOrdinal === 0) {
       costs[CODE_TABLE_MODE_PAIR] =
         (this.positiveValueMask & this.valueMask) !== 0
           ? CODE_TABLE_FORBIDDEN_BITS
           : 0
-    } else if (this.channelOrdinal !== 0) {
-      const full =
-        this.fullBits[CODE_TABLE_MODE_PAIR] + CODE_TABLE_COUNT_FLAG_BITS
-      const explicit =
-        this.prefixBits[CODE_TABLE_MODE_PAIR] +
-        CODE_TABLE_COUNT_FLAG_BITS +
-        CODE_TABLE_EXPLICIT_COUNT_BITS
-      costs[CODE_TABLE_MODE_PAIR] = Math.min(full, explicit)
+    } else {
+      costs[CODE_TABLE_MODE_PAIR] = this.modeCountedBits(CODE_TABLE_MODE_PAIR)
     }
     destination.mode = lowestCostMode(costs)
     if (

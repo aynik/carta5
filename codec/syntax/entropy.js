@@ -154,12 +154,15 @@ export function writeCanonicalSymbolOrThrow(
 /**
  * Return the first candidate index attaining the minimum measured cost.
  *
- * @param {ArrayLike<number>} costs Candidate bit costs.
- * @param {number} [count=costs.length] Active candidate count.
- * @returns {number} Lowest-cost candidate index.
+ * @param {Int32Array} costs Candidate bit costs.
+ * @param {i32} [count=costs.length] Active candidate count.
+ * @returns {i32} Lowest-cost candidate index.
+ * @nativeUnchecked Callers pass bounded fixed-size syntax cost rows.
  */
 export function lowestCostMode(costs, count = costs.length) {
+  /** @type {i32} */
   let mode = 0
+  /** @type {i32} */
   let cost = costs[0]
   for (let candidate = 1; candidate < count; candidate++) {
     if (costs[candidate] < cost) {

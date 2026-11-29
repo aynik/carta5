@@ -1,6 +1,6 @@
 /** ATRAC3plus spectral code-table pricing, transactions, and emission. */
 
-import { writeCanonicalSymbol } from '../entropy.js'
+import { writeCanonicalSymbolOrThrow } from '../entropy.js'
 import { codeTableBandType, maskedCodeTableDelta } from './cost.js'
 import {
   CODE_TABLE_FIXED_WIDTHS,
@@ -21,10 +21,8 @@ import {
   CODE_TABLE_TYPE_ONE_BIT,
   CODE_TABLE_TYPE_VALUE,
 } from '../../core/constants.js'
-import {
-  CodeTableAccountingTransaction,
-  validateCodeTableChannels,
-} from '../../state/code-table.js'
+import { CodeTableAccountingTransaction } from '../../state/code-table.js'
+import { validateCodingUnitChannels } from '../../state/shared.js'
 
 /**
  * Capture one channel's values, classify its active bands, and initialize its exact cost state.
@@ -132,7 +130,7 @@ export function planCodeTableSection(
   entropyModes,
   destination
 ) {
-  validateCodeTableChannels(blocks)
+  validateCodingUnitChannels(blocks, 'code tables')
   validateShared(shared)
   if (!(destination instanceof CodeTableAccountingTransaction)) {
     throw new TypeError('ATRAC3plus code-table planning requires fixed storage')
@@ -209,18 +207,7 @@ export function repriceCodeTableSection(
   return transaction.candidateBits
 }
 
-/**
- * Emit one code-table symbol and reject values absent from the selected canonical codebook.
- *
- * @param {ArrayLike<number>} codebook
- * @param {number} symbol
- * @param {BitWriter|BitCounter} sink
- */
-function writeCanonical(codebook, symbol, sink) {
-  if (!writeCanonicalSymbol(codebook, symbol, sink)) {
-    throw new RangeError('ATRAC3plus code-table symbol is not packable')
-  }
-}
+const CODE_TABLE_SYMBOL_ERROR = 'ATRAC3plus code-table symbol is not packable'
 
 /**
  * Emit the implicit-full or explicit code-table band count and return the effective count.
@@ -272,23 +259,36 @@ function packChannel(
           sink.write(value, CODE_TABLE_FIXED_WIDTHS[fixIndex])
           break
         case CODE_TABLE_MODE_DIRECT:
-          writeCanonical(tables.direct, value, sink)
+          writeCanonicalSymbolOrThrow(
+            tables.direct,
+            value,
+            sink,
+            CODE_TABLE_SYMBOL_ERROR
+          )
           break
         case CODE_TABLE_MODE_DIFF:
-          if (band === 0) writeCanonical(tables.direct, value, sink)
-          else {
-            writeCanonical(
+          if (band === 0) {
+            writeCanonicalSymbolOrThrow(
+              tables.direct,
+              value,
+              sink,
+              CODE_TABLE_SYMBOL_ERROR
+            )
+          } else {
+            writeCanonicalSymbolOrThrow(
               tables.diff,
               maskedCodeTableDelta(value, previous, tables.diff),
-              sink
+              sink,
+              CODE_TABLE_SYMBOL_ERROR
             )
           }
           break
         case CODE_TABLE_MODE_PAIR:
-          writeCanonical(
+          writeCanonicalSymbolOrThrow(
             tables.pair,
             maskedCodeTableDelta(value, reference[band], tables.pair),
-            sink
+            sink,
+            CODE_TABLE_SYMBOL_ERROR
           )
           break
         default:
@@ -300,14 +300,15 @@ function packChannel(
 }
 
 /**
- * Emit the measured code-table plans for every channel and assert that serialization matches exact accounting.
+ * Emit the accepted code-table section in coding-unit wire order.
  *
- * @param {EncodeChannelState[]} blocks
- * @param {CodeTableAccountingTransaction} transaction
- * @param {BitWriter|BitCounter} sink
+ * @param {EncodeChannelState[]} blocks All frame channel blocks.
+ * @param {CodeTableAccountingTransaction} transaction Accepted transaction.
+ * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
+ * @returns {void}
  */
-function packTransaction(blocks, transaction, sink) {
-  validateCodeTableChannels(blocks)
+export function packCodeTableSection(blocks, transaction, sink) {
+  validateCodingUnitChannels(blocks, 'code tables')
   if (
     !(transaction instanceof CodeTableAccountingTransaction) ||
     !transaction.initialized ||
@@ -330,16 +331,4 @@ function packTransaction(blocks, transaction, sink) {
       sink
     )
   }
-}
-
-/**
- * Emit the accepted code-table section in coding-unit wire order.
- *
- * @param {EncodeChannelState[]} blocks All frame channel blocks.
- * @param {CodeTableAccountingTransaction} transaction Accepted transaction.
- * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
- * @returns {void}
- */
-export function packCodeTableSection(blocks, transaction, sink) {
-  packTransaction(blocks, transaction, sink)
 }

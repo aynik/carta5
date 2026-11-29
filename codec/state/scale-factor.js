@@ -1,7 +1,6 @@
 /** Reusable state for ATRAC3plus scale-factor representation planning. */
 
 import {
-  CODING_UNIT_MAX_CHANNELS,
   QUANTIZATION_UNIT_COUNT,
   SCALE_FACTOR_MODE_BITS,
 } from '../core/constants.js'
@@ -51,27 +50,6 @@ export class ScaleFactorEncodeState {
     destination.codebookIndex = this.codebookIndex
     destination.baseValue = this.baseValue
     destination.mode2Values.set(this.mode2Values)
-  }
-}
-
-/**
- * Validate the local mono/stereo channel view used by scale-factor syntax.
- *
- * @param {EncodeChannelState[]} blocks Coding-unit channels in ordinal order.
- * @returns {void}
- */
-export function validateScaleFactorChannels(blocks) {
-  if (
-    !Array.isArray(blocks) ||
-    blocks.length < 1 ||
-    blocks.length > CODING_UNIT_MAX_CHANNELS
-  ) {
-    throw new RangeError('ATRAC3plus scale factors require one or two channels')
-  }
-  for (let channel = 0; channel < blocks.length; channel++) {
-    if (!blocks[channel] || blocks[channel].channelOrdinal !== channel) {
-      throw new RangeError('ATRAC3plus scale-factor channel index is invalid')
-    }
   }
 }
 
