@@ -19,11 +19,10 @@ import {
   GROUP_COUNT,
   INITIAL_LEVEL,
   SLOT_COUNT,
-  SPECTRAL_NOISE_SEED_MASK,
-  SPECTRAL_NOISE_SEED_STEP,
 } from '../core/constants.js'
 import {
   fillSpectralNoise,
+  fillSpectralNoiseSeeds,
   quantizedSpectralNoiseScale,
 } from '../signal/noise.js'
 import { float32Add } from '../utils.js'
@@ -48,11 +47,7 @@ export function prepareReconstructionNoiseSeeds(transaction, shared, seeds) {
       sum += index
     }
   }
-  let seed = sum & SPECTRAL_NOISE_SEED_MASK
-  for (let map = 0; map < shared.mapCount; map++) {
-    seeds[map] = seed
-    seed = (seed + SPECTRAL_NOISE_SEED_STEP) & SPECTRAL_NOISE_SEED_MASK
-  }
+  fillSpectralNoiseSeeds(sum, shared.mapCount, seeds)
 }
 
 /**

@@ -9,13 +9,13 @@ import {
   SPECTRAL_NOISE_START_BAND_BY_MAP,
   SPECTRUM_BAND_LIMITS,
 } from '../core/tables.js'
-import {
-  FRAME_SAMPLES,
-  SPECTRAL_NOISE_SEED_MASK,
-  SPECTRAL_NOISE_SEED_STEP,
-} from '../core/constants.js'
+import { FRAME_SAMPLES } from '../core/constants.js'
 import { SpectralReconstructionScratch } from '../state/transform.js'
-import { fillSpectralNoise, spectralNoiseScale } from '../signal/noise.js'
+import {
+  fillSpectralNoise,
+  fillSpectralNoiseSeeds,
+  spectralNoiseScale,
+} from '../signal/noise.js'
 
 /**
  * Validate one decoded channel's quantized spectrum, gain history, and active syntax before reconstruction.
@@ -68,11 +68,7 @@ function fillNoiseSeeds(channelBlocks, channels, bandCount, mapCount, output) {
       scaleFactorSum += channel.syntax.scaleFactors[band]
     }
   }
-  let seed = scaleFactorSum & SPECTRAL_NOISE_SEED_MASK
-  for (let map = 0; map < mapCount; map++) {
-    output[map] = seed
-    seed = (seed + SPECTRAL_NOISE_SEED_STEP) & SPECTRAL_NOISE_SEED_MASK
-  }
+  fillSpectralNoiseSeeds(scaleFactorSum, mapCount, output)
 }
 
 /**

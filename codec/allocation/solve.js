@@ -32,106 +32,40 @@ function refresh(transaction) {
 }
 
 /**
- * Solve a main coding unit with fills on both sides of refinement.
+ * Solve one coding unit with policy-selected pre-refinement fill and scale-factor refinement.
  *
  * @param {CodingUnitAllocationTransaction} transaction Active allocation.
  * @param {SharedState} shared Detached shared syntax.
  * @param {number} bitrateKbps Stream bitrate.
- */
-function solveFull(transaction, shared, bitrateKbps) {
-  initializeAllocation(transaction, shared)
-  searchAllocation(transaction, shared)
-  fillBudget(transaction, shared, bitrateKbps >= 256)
-  quantizeTrial(transaction)
-  refineSpectralNoiseLevels(
-    transaction,
-    shared,
-    transaction.reconstructionRefinement
-  )
-  refineScaleFactors(transaction, shared, transaction.reconstructionRefinement)
-  reduce(transaction, shared)
-  fillBudget(transaction, shared, bitrateKbps >= 256)
-  reduce(transaction, shared)
-  refresh(transaction)
-}
-
-/**
- * Solve a main coding unit with only its post-refinement fill.
- *
- * @param {CodingUnitAllocationTransaction} transaction Active allocation.
- * @param {SharedState} shared Detached shared syntax.
- * @param {number} bitrateKbps Stream bitrate.
- */
-function solveSingle(transaction, shared, bitrateKbps) {
-  initializeAllocation(transaction, shared)
-  searchAllocation(transaction, shared)
-  quantizeTrial(transaction)
-  refineSpectralNoiseLevels(
-    transaction,
-    shared,
-    transaction.reconstructionRefinement
-  )
-  refineScaleFactors(transaction, shared, transaction.reconstructionRefinement)
-  reduce(transaction, shared)
-  fillBudget(transaction, shared, bitrateKbps >= 256)
-  reduce(transaction, shared)
-  refresh(transaction)
-}
-
-/**
- * Solve an LFE coding unit with an initial fill.
- *
- * @param {CodingUnitAllocationTransaction} transaction Active allocation.
- * @param {SharedState} shared Detached shared syntax.
- * @param {number} bitrateKbps Stream bitrate.
- */
-function solveLfeFull(transaction, shared, bitrateKbps) {
-  initializeAllocation(transaction, shared)
-  searchAllocation(transaction, shared)
-  fillBudget(transaction, shared, bitrateKbps >= 256)
-  quantizeTrial(transaction)
-  refineSpectralNoiseLevels(
-    transaction,
-    shared,
-    transaction.reconstructionRefinement
-  )
-  reduce(transaction, shared)
-  // LFE retains both budget-reduction passes from the format application.
-  reduce(transaction, shared)
-  refresh(transaction)
-}
-
-/**
- * Solve an LFE coding unit without an initial fill.
- *
- * @param {CodingUnitAllocationTransaction} transaction Active allocation.
- * @param {SharedState} shared Detached shared syntax.
- */
-function solveLfeSingle(transaction, shared) {
-  initializeAllocation(transaction, shared)
-  searchAllocation(transaction, shared)
-  quantizeTrial(transaction)
-  refineSpectralNoiseLevels(
-    transaction,
-    shared,
-    transaction.reconstructionRefinement
-  )
-  reduce(transaction, shared)
-  // LFE retains both budget-reduction passes from the format application.
-  reduce(transaction, shared)
-  refresh(transaction)
-}
-
-/**
- * Select one stable coding-unit solver from configured policy.
- *
- * @param {number} channelMode Coding-unit channel mode.
  * @param {boolean} singleFill Whether allocation skips its initial fill.
- * @returns {Function} Selected solver.
+ * @param {boolean} isLfe Whether this unit uses LFE allocation policy.
  */
-function unitSolver(channelMode, singleFill) {
-  if (channelMode === 4) return singleFill ? solveLfeSingle : solveLfeFull
-  return singleFill ? solveSingle : solveFull
+function solveUnit(transaction, shared, bitrateKbps, singleFill, isLfe) {
+  const batched = bitrateKbps >= 256
+  initializeAllocation(transaction, shared)
+  searchAllocation(transaction, shared)
+  if (!singleFill) fillBudget(transaction, shared, batched)
+  quantizeTrial(transaction)
+  refineSpectralNoiseLevels(
+    transaction,
+    shared,
+    transaction.reconstructionRefinement
+  )
+  if (!isLfe) {
+    refineScaleFactors(
+      transaction,
+      shared,
+      transaction.reconstructionRefinement
+    )
+    reduce(transaction, shared)
+    fillBudget(transaction, shared, batched)
+    reduce(transaction, shared)
+  } else {
+    reduce(transaction, shared)
+    // LFE retains both budget-reduction passes from the format application.
+    reduce(transaction, shared)
+  }
+  refresh(transaction)
 }
 
 /**
@@ -152,7 +86,9 @@ function createUnitAllocator(context, unit) {
   const bitrateKbps = context.profile.bitrateKbps
   const sampleRate = context.profile.sampleRate
   const singleFill = usesSinglePostScaleFactorFill(channelMode, bitrateKbps)
-  const solve = unitSolver(channelMode, singleFill)
+  const isLfe = channelMode === 4
+  const solve = (transaction, shared) =>
+    solveUnit(transaction, shared, bitrateKbps, singleFill, isLfe)
 
   return (frame, reductionBits) => {
     const budget = budgetBits - reductionBits
@@ -183,7 +119,7 @@ function createUnitAllocator(context, unit) {
       channelMode,
       sampleRate
     )
-    solve(transaction, shared, bitrateKbps)
+    solve(transaction, shared)
     return transaction
   }
 }

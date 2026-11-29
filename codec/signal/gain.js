@@ -52,15 +52,30 @@ function applyRecordSteps(destination, record, endBias, add) {
 }
 
 /**
- * Reconstruct reference's table-interpolated 256-sample ATRAC3plus forward envelope.
+ * Convert a signed gain exponent into its power-of-two multiplier.
+ *
+ * @param {number} gain
+ * @param {boolean} inverse
+ * @returns {number}
+ */
+function gainPower(gain, inverse) {
+  if (!inverse) return 2 ** gain
+  if (gain === 0) return 1
+  if (gain > 0) return Math.fround(1 / 2 ** (gain & 31))
+  return Math.fround(2 ** (-gain & 31))
+}
+
+/**
+ * Reconstruct one 256-sample forward or inverse ATRAC3plus gain envelope.
  *
  * @param {GainRecord} previous Previous-frame gain record.
  * @param {GainRecord} current Current-frame gain record.
  * @param {Float32Array} output Caller-owned sample envelope.
  * @param {Int32Array} steps Caller-owned step envelope.
+ * @param {boolean} inverse Whether to reconstruct the synthesis inverse envelope.
  * @returns {number|null} Inclusive end of the first changed reverse group.
  */
-export function reconstructForwardGainScale(previous, current, output, steps) {
+function reconstructGainScale(previous, current, output, steps, inverse) {
   if (
     !(output instanceof Float32Array) ||
     output.length < GAIN_SCALE_SAMPLES ||
@@ -88,7 +103,7 @@ export function reconstructForwardGainScale(previous, current, output, steps) {
     }
     if (gain === previousGain) {
       output.fill(
-        Math.fround(previousBase),
+        inverse ? gainPower(gain, true) : Math.fround(previousBase),
         outputPosition + 1 - GAIN_SAMPLES_PER_STEP,
         outputPosition + 1
       )
@@ -96,25 +111,85 @@ export function reconstructForwardGainScale(previous, current, output, steps) {
       const delta = gain - previousGain
       const tableIndex = (Math.abs(delta) - 1) * 3
       if (tableIndex + 2 >= GAIN_SCALE_VALUES.length) return null
-      if (delta > 0) {
-        const base = 2 ** gain
-        output[outputPosition - 3] = base
-        output[outputPosition - 2] = base * GAIN_SCALE_VALUES[tableIndex + 2]
-        output[outputPosition - 1] = base * GAIN_SCALE_VALUES[tableIndex + 1]
-        output[outputPosition] = base * GAIN_SCALE_VALUES[tableIndex]
-        previousBase = base
+      const risingEnvelope = inverse ? delta < 0 : delta > 0
+      const currentBase = gainPower(gain, inverse)
+      if (risingEnvelope) {
+        output[outputPosition - 3] = currentBase
+        output[outputPosition - 2] =
+          currentBase * GAIN_SCALE_VALUES[tableIndex + 2]
+        output[outputPosition - 1] =
+          currentBase * GAIN_SCALE_VALUES[tableIndex + 1]
+        output[outputPosition] = currentBase * GAIN_SCALE_VALUES[tableIndex]
       } else {
-        const base = previousBase
-        const currentBase = 2 ** gain
+        const base = inverse ? gainPower(previousGain, true) : previousBase
         output[outputPosition - 3] = currentBase
         output[outputPosition - 2] = base * GAIN_SCALE_VALUES[tableIndex]
         output[outputPosition - 1] = base * GAIN_SCALE_VALUES[tableIndex + 1]
         output[outputPosition] = base * GAIN_SCALE_VALUES[tableIndex + 2]
-        previousBase = currentBase
       }
+      previousBase = currentBase
     }
     previousGain = gain
     if (step !== 0) outputPosition -= GAIN_SAMPLES_PER_STEP
+  }
+  return firstChange
+}
+
+/**
+ * Reconstruct reference's table-interpolated 256-sample ATRAC3plus forward envelope.
+ *
+ * @param {GainRecord} previous Previous-frame gain record.
+ * @param {GainRecord} current Current-frame gain record.
+ * @param {Float32Array} output Caller-owned sample envelope.
+ * @param {Int32Array} steps Caller-owned step envelope.
+ * @returns {number|null} Inclusive end of the first changed reverse group.
+ */
+export function reconstructForwardGainScale(previous, current, output, steps) {
+  return reconstructGainScale(previous, current, output, steps, false)
+}
+
+/**
+ * Reconstruct reference's inverse gain envelope.
+ *
+ * @param {GainRecord} previous Previous-frame gain record.
+ * @param {GainRecord} current Current-frame gain record.
+ * @param {Float32Array} output Caller-owned sample envelope.
+ * @param {Int32Array} steps Caller-owned step envelope.
+ * @returns {number|null} Inclusive end of the changed prefix, or `null`.
+ */
+export function reconstructInverseGainScale(previous, current, output, steps) {
+  return reconstructGainScale(previous, current, output, steps, true)
+}
+
+/**
+ * Apply one forward or inverse gain envelope across its active sample prefix.
+ *
+ * @param {GainRecord} previous Previous-frame gain record.
+ * @param {GainRecord} current Current-frame gain record.
+ * @param {Float32Array} samples Mutable time-domain samples.
+ * @param {GainScaleScratch} scratch Reusable gain-scale work.
+ * @param {boolean} inverse Whether to apply the inverse synthesis envelope.
+ * @returns {number|null} Inclusive final scaled sample, or `null` if invalid.
+ */
+function applyGainScale(previous, current, samples, scratch, inverse) {
+  if (!(samples instanceof Float32Array) || samples.length < 256) {
+    throw new RangeError(
+      `ATRAC3plus ${inverse ? 'inverse' : 'forward'} gain requires 256 samples`
+    )
+  }
+  const firstChange = reconstructGainScale(
+    previous,
+    current,
+    scratch?.scale,
+    scratch?.steps,
+    inverse
+  )
+  if (firstChange === null) return null
+  const scale = scratch.scale
+  const last = inverse ? Math.max(firstChange, 127) : firstChange
+  const end = Math.min(last, GAIN_SCALE_SAMPLES - 1)
+  for (let sample = 0; sample <= end; sample++) {
+    samples[sample] = Math.fround(samples[sample] * scale[sample])
   }
   return firstChange
 }
@@ -129,103 +204,7 @@ export function reconstructForwardGainScale(previous, current, output, steps) {
  * @returns {number|null} Inclusive final scaled sample, or `null` if invalid.
  */
 export function applyForwardGainScale(previous, current, samples, scratch) {
-  if (!(samples instanceof Float32Array) || samples.length < 256) {
-    throw new RangeError('ATRAC3plus forward gain requires 256 samples')
-  }
-  const firstChange = reconstructForwardGainScale(
-    previous,
-    current,
-    scratch?.scale,
-    scratch?.steps
-  )
-  if (firstChange === null) return null
-  const scale = scratch.scale
-  const end = Math.min(firstChange, GAIN_SCALE_SAMPLES - 1)
-  for (let sample = 0; sample <= end; sample++) {
-    samples[sample] = Math.fround(samples[sample] * scale[sample])
-  }
-  return firstChange
-}
-
-/**
- * Convert a coded gain level into the inverse power multiplier used for synthesis.
- *
- * @param {number} gain
- * @returns {number}
- */
-function inverseGainPower(gain) {
-  if (gain === 0) return 1
-  if (gain > 0) return Math.fround(1 / 2 ** (gain & 31))
-  return Math.fround(2 ** (-gain & 31))
-}
-
-/**
- * Reconstruct reference's inverse gain envelope.
- *
- * @param {GainRecord} previous Previous-frame gain record.
- * @param {GainRecord} current Current-frame gain record.
- * @param {Float32Array} output Caller-owned sample envelope.
- * @param {Int32Array} steps Caller-owned step envelope.
- * @returns {number|null} Inclusive end of the changed prefix, or `null`.
- */
-export function reconstructInverseGainScale(previous, current, output, steps) {
-  if (
-    !(output instanceof Float32Array) ||
-    output.length < GAIN_SCALE_SAMPLES ||
-    !(steps instanceof Int32Array) ||
-    steps.length < GAIN_STEP_COUNT
-  ) {
-    throw new RangeError('ATRAC3plus gain scale buffers have invalid geometry')
-  }
-  steps.fill(0)
-  if (
-    !applyRecordSteps(steps, current, 32, false) ||
-    !applyRecordSteps(steps, previous, 0, true)
-  ) {
-    return null
-  }
-
-  let previousGain = 0
-  let outputPosition = GAIN_SCALE_SAMPLES - 1
-  let firstChange = GAIN_SCALE_SAMPLES
-  for (let step = GAIN_STEP_COUNT - 1; step >= 0; step--) {
-    const gain = steps[step]
-    if (gain !== previousGain && firstChange === GAIN_SCALE_SAMPLES) {
-      firstChange = outputPosition
-    }
-    if (gain === previousGain) {
-      output.fill(
-        inverseGainPower(gain),
-        outputPosition + 1 - GAIN_SAMPLES_PER_STEP,
-        outputPosition + 1
-      )
-    } else {
-      const tableIndex = (Math.abs(gain - previousGain) - 1) * 3
-      if (tableIndex + 2 >= GAIN_SCALE_VALUES.length) return null
-      if (gain > previousGain) {
-        const previousBase = inverseGainPower(previousGain)
-        const currentBase = inverseGainPower(gain)
-        output[outputPosition - 3] = currentBase
-        output[outputPosition - 2] =
-          previousBase * GAIN_SCALE_VALUES[tableIndex]
-        output[outputPosition - 1] =
-          previousBase * GAIN_SCALE_VALUES[tableIndex + 1]
-        output[outputPosition] =
-          previousBase * GAIN_SCALE_VALUES[tableIndex + 2]
-      } else {
-        const currentBase = inverseGainPower(gain)
-        output[outputPosition - 3] = currentBase
-        output[outputPosition - 2] =
-          currentBase * GAIN_SCALE_VALUES[tableIndex + 2]
-        output[outputPosition - 1] =
-          currentBase * GAIN_SCALE_VALUES[tableIndex + 1]
-        output[outputPosition] = currentBase * GAIN_SCALE_VALUES[tableIndex]
-      }
-    }
-    previousGain = gain
-    if (step !== 0) outputPosition -= GAIN_SAMPLES_PER_STEP
-  }
-  return firstChange
+  return applyGainScale(previous, current, samples, scratch, false)
 }
 
 /**
@@ -238,20 +217,5 @@ export function reconstructInverseGainScale(previous, current, output, steps) {
  * @returns {number|null} Inclusive final scaled sample, or `null` if invalid.
  */
 export function applyInverseGainScale(previous, current, samples, scratch) {
-  if (!(samples instanceof Float32Array) || samples.length < 256) {
-    throw new RangeError('ATRAC3plus inverse gain requires 256 samples')
-  }
-  const firstChange = reconstructInverseGainScale(
-    previous,
-    current,
-    scratch?.scale,
-    scratch?.steps
-  )
-  if (firstChange === null) return null
-  const scale = scratch.scale
-  const end = Math.min(Math.max(firstChange, 127), GAIN_SCALE_SAMPLES - 1)
-  for (let sample = 0; sample <= end; sample++) {
-    samples[sample] = Math.fround(samples[sample] * scale[sample])
-  }
-  return firstChange
+  return applyGainScale(previous, current, samples, scratch, true)
 }

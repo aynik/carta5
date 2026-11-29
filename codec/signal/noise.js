@@ -8,6 +8,8 @@ import {
 import {
   FRAME_SAMPLES,
   NOISE_INDEX_MASK,
+  SPECTRAL_NOISE_SEED_MASK,
+  SPECTRAL_NOISE_SEED_STEP,
   TRANSFORMS_SPECTRAL_RECONSTRUCTION_NOISE_SCALE,
   TRANSFORMS_SUBBAND_NOISE_NOISE_SCALE,
   TRANSFORMS_SUBBAND_NOISE_SUBBAND_SAMPLES,
@@ -108,6 +110,22 @@ function bestGainShift(current, previous) {
  */
 function shiftDenominator(shift) {
   return Math.fround(2 ** (shift & 31))
+}
+
+/**
+ * Populate deterministic per-map 10-bit spectral-noise seeds from the summed scale factors.
+ *
+ * @param {i32} scaleFactorSum Sum of coded scale-factor indices across active channels.
+ * @param {i32} mapCount Number of spectral maps to seed.
+ * @param {Uint16Array} output Caller-owned destination seed buffer.
+ */
+export function fillSpectralNoiseSeeds(scaleFactorSum, mapCount, output) {
+  /** @type {i32} */
+  let seed = scaleFactorSum & SPECTRAL_NOISE_SEED_MASK
+  for (let map = 0; map < mapCount; map++) {
+    output[map] = seed
+    seed = (seed + SPECTRAL_NOISE_SEED_STEP) & SPECTRAL_NOISE_SEED_MASK
+  }
 }
 
 /**

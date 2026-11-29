@@ -152,6 +152,72 @@ export function channelCorrelationTwoSegments(
 }
 
 /**
+ * Accumulate channel powers and left-minus-right power in four-lane float32 order.
+ *
+ * @param {Float32Array} first First channel samples.
+ * @param {Float32Array} second Second channel samples.
+ * @param {i32} sampleCount Multiple-of-four sample count.
+ * @param {Float32Array} destination Three-element power triplet (`[first, second, diff]`).
+ * @returns {Float32Array} The populated destination triplet.
+ */
+export function channelAndDifferencePower(
+  first,
+  second,
+  sampleCount,
+  destination
+) {
+  let first0 = 0
+  let first1 = 0
+  let first2 = 0
+  let first3 = 0
+  let second0 = 0
+  let second1 = 0
+  let second2 = 0
+  let second3 = 0
+  let difference0 = 0
+  let difference1 = 0
+  let difference2 = 0
+  let difference3 = 0
+  for (let index = 0; index < sampleCount; index += 4) {
+    const a0 = first[index]
+    const a2 = first[index + 2]
+    const a1 = first[index + 1]
+    const a3 = first[index + 3]
+    const b0 = second[index]
+    const b2 = second[index + 2]
+    const b1 = second[index + 1]
+    const b3 = second[index + 3]
+    const d0 = Math.fround(a0 - b0)
+    const d2 = Math.fround(a2 - b2)
+    const d1 = Math.fround(a1 - b1)
+    const d3 = Math.fround(a3 - b3)
+    first0 = Math.fround(first0 + Math.fround(a0 * a0))
+    first2 = Math.fround(first2 + Math.fround(a2 * a2))
+    first1 = Math.fround(first1 + Math.fround(a1 * a1))
+    first3 = Math.fround(first3 + Math.fround(a3 * a3))
+    second0 = Math.fround(second0 + Math.fround(b0 * b0))
+    second2 = Math.fround(second2 + Math.fround(b2 * b2))
+    second1 = Math.fround(second1 + Math.fround(b1 * b1))
+    second3 = Math.fround(second3 + Math.fround(b3 * b3))
+    difference0 = Math.fround(difference0 + Math.fround(d0 * d0))
+    difference2 = Math.fround(difference2 + Math.fround(d2 * d2))
+    difference1 = Math.fround(difference1 + Math.fround(d1 * d1))
+    difference3 = Math.fround(difference3 + Math.fround(d3 * d3))
+  }
+  destination[0] = Math.fround(
+    Math.fround(Math.fround(first0 + first1) + first2) + first3
+  )
+  destination[1] = Math.fround(
+    Math.fround(Math.fround(second1 + second0) + second2) + second3
+  )
+  destination[2] = Math.fround(
+    Math.fround(Math.fround(difference0 + difference1) + difference2) +
+      difference3
+  )
+  return destination
+}
+
+/**
  * Create caller-owned storage for exact aligned-signal energy and shape metrics.
  *
  * @returns {SignalComparison} Mutable comparison result.

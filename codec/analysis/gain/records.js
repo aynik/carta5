@@ -348,14 +348,11 @@ export function mergeGainRecordMinLocationMaxLevel(destination, source, count) {
  * @returns {void}
  */
 export function mergeGainRecordPairMinLocationMaxLevel(first, second, count) {
+  mergeGainRecordMinLocationMaxLevel(first, second, count)
   const limit = Math.min(count, GAIN_SLOT_COUNT)
   for (let index = 0; index < limit; index++) {
-    const location = Math.min(first.locations[index], second.locations[index])
-    const level = Math.max(first.levels[index], second.levels[index])
-    first.locations[index] = location
-    second.locations[index] = location
-    first.levels[index] = level
-    second.levels[index] = level
+    second.locations[index] = first.locations[index]
+    second.levels[index] = first.levels[index]
   }
 }
 

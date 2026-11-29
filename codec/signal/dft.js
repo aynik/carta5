@@ -49,18 +49,13 @@ function bitReverseComplexPairs256(spectrum) {
 }
 
 /**
- * In-place 16-point real DFT used by gain flatness analysis.
+ * Apply the first two radix-4 butterflies to lanes 0..15 of a bit-reversed spectrum.
  *
- * @param {Float32Array} spectrum Mutable 16-float real spectrum.
- * @returns {Float32Array} The transformed spectrum.
- * @nativeUnchecked The entry guard validates every fixed-size transform access.
+ * @param {Float32Array} spectrum Mutable real DFT work buffer.
+ * @param {number} scale Quarter-turn twiddle scalar (`twiddles[2]`).
+ * @nativeUnchecked Callers validate the transform buffer length.
  */
-export function forwardRealDft16(spectrum) {
-  if (!(spectrum instanceof Float32Array) || spectrum.length < 16) {
-    throw new RangeError('ATRAC3plus 16-point DFT requires 16 floats')
-  }
-  bitReverseComplexPairs16(spectrum)
-
+function applyLeadRadix4Butterflies(spectrum, scale) {
   {
     const lane0 = spectrum[0]
     const lane1 = spectrum[1]
@@ -89,7 +84,6 @@ export function forwardRealDft16(spectrum) {
   }
 
   {
-    const scale = DFT_16_TWIDDLES[2]
     const lane8 = spectrum[8]
     const lane9 = spectrum[9]
     const lane10 = spectrum[10]
@@ -119,26 +113,46 @@ export function forwardRealDft16(spectrum) {
     spectrum[14] = float32Round((quarter2 - quarter3) * scale)
     spectrum[15] = float32Round((quarter2 + quarter3) * scale)
   }
+}
 
-  for (let lane = 0; lane < 8; lane += 2) {
-    const firstEven = spectrum[lane]
-    const firstOdd = spectrum[lane + 1]
-    const secondEven = spectrum[8 + lane]
-    const secondOdd = spectrum[8 + lane + 1]
-    spectrum[lane] = float32Round(firstEven + secondEven)
-    spectrum[lane + 1] = float32Round(firstOdd + secondOdd)
-    spectrum[8 + lane] = float32Round(firstEven - secondEven)
-    spectrum[8 + lane + 1] = float32Round(firstOdd - secondOdd)
+/**
+ * Unpack the half-size complex DFT output into a packed real DFT spectrum.
+ *
+ * @param {Float32Array} spectrum Mutable transform buffer.
+ * @param {i32} length Real transform length (16 or 256).
+ * @param {Float32Array} twiddles Twiddle table for the transform length.
+ * @param {i32} lowStart Starting index for the ascending sine twiddle cursor.
+ * @param {i32} highStart Starting index for the descending cosine twiddle cursor.
+ * @returns {Float32Array} The transformed spectrum.
+ * @nativeUnchecked Callers validate the transform and twiddle buffer capacities.
+ */
+function finishRealDft(spectrum, length, twiddles, lowStart, highStart) {
+  /** @type {i32} */
+  const halfLength = length >> 1
+  for (let lane = 0; lane < halfLength; lane += 2) {
+    const firstReal = spectrum[lane]
+    const firstImaginary = spectrum[lane + 1]
+    const secondReal = spectrum[halfLength + lane]
+    const secondImaginary = spectrum[halfLength + lane + 1]
+    spectrum[lane] = float32Round(firstReal + secondReal)
+    spectrum[lane + 1] = float32Round(firstImaginary + secondImaginary)
+    spectrum[halfLength + lane] = float32Round(firstReal - secondReal)
+    spectrum[halfLength + lane + 1] = float32Round(
+      firstImaginary - secondImaginary
+    )
   }
 
-  let lowTwiddle = 5
-  let highTwiddle = 7
-  for (let forward = 2; forward < 8; forward += 2) {
-    const mirrored = 16 - forward
+  /** @type {i32} */
+  let lowTwiddle = lowStart
+  /** @type {i32} */
+  let highTwiddle = highStart
+  for (let forward = 2; forward < halfLength; forward += 2) {
+    /** @type {i32} */
+    const mirrored = length - forward
     const realDifference = spectrum[forward] - spectrum[mirrored]
     const imaginarySum = spectrum[forward + 1] + spectrum[mirrored + 1]
-    const rotationReal = 0.5 - DFT_16_TWIDDLES[highTwiddle]
-    const rotationImaginary = DFT_16_TWIDDLES[lowTwiddle]
+    const rotationReal = 0.5 - twiddles[highTwiddle]
+    const rotationImaginary = twiddles[lowTwiddle]
     const rotatedReal =
       rotationReal * realDifference - rotationImaginary * imaginarySum
     const rotatedImaginary =
@@ -162,6 +176,22 @@ export function forwardRealDft16(spectrum) {
 }
 
 /**
+ * In-place 16-point real DFT used by gain flatness analysis.
+ *
+ * @param {Float32Array} spectrum Mutable 16-float real spectrum.
+ * @returns {Float32Array} The transformed spectrum.
+ * @nativeUnchecked The entry guard validates every fixed-size transform access.
+ */
+export function forwardRealDft16(spectrum) {
+  if (!(spectrum instanceof Float32Array) || spectrum.length < 16) {
+    throw new RangeError('ATRAC3plus 16-point DFT requires 16 floats')
+  }
+  bitReverseComplexPairs16(spectrum)
+  applyLeadRadix4Butterflies(spectrum, DFT_16_TWIDDLES[2])
+  return finishRealDft(spectrum, 16, DFT_16_TWIDDLES, 5, 7)
+}
+
+/**
  * In-place 256-point real DFT used by tone analysis.
  *
  * @param {Float32Array} spectrum Mutable 256-float real spectrum.
@@ -174,64 +204,7 @@ export function forwardRealDft256(spectrum) {
   }
   const twiddles = DFT_256_TWIDDLES
   bitReverseComplexPairs256(spectrum)
-
-  {
-    const a0 = spectrum[0]
-    const a1 = spectrum[1]
-    const a2 = spectrum[2]
-    const a3 = spectrum[3]
-    const a4 = spectrum[4]
-    const a5 = spectrum[5]
-    const a6 = spectrum[6]
-    const a7 = spectrum[7]
-    const b0 = a0 + a2
-    const b1 = a1 + a3
-    const b2 = a1 - a3
-    const b3 = a4 + a6
-    const b4 = a5 + a7
-    const b5 = a5 - a7
-    const b6 = a0 - a2
-    const b7 = a4 - a6
-    spectrum[0] = float32Round(b0 + b3)
-    spectrum[1] = float32Round(b1 + b4)
-    spectrum[4] = float32Round(b0 - b3)
-    spectrum[5] = float32Round(b1 - b4)
-    spectrum[2] = float32Round(b6 - b5)
-    spectrum[3] = float32Round(b2 + b7)
-    spectrum[6] = float32Round(b5 + b6)
-    spectrum[7] = float32Round(b2 - b7)
-  }
-  {
-    const scale = twiddles[2]
-    const a8 = spectrum[8]
-    const a9 = spectrum[9]
-    const a10 = spectrum[10]
-    const a11 = spectrum[11]
-    const a12 = spectrum[12]
-    const a13 = spectrum[13]
-    const a14 = spectrum[14]
-    const a15 = spectrum[15]
-    const b0 = a8 + a10
-    const b1 = a9 + a11
-    const b2 = a9 - a11
-    const b3 = a8 - a10
-    const b4 = a14 + a12
-    const b5 = a13 + a15
-    const b6 = a13 - a15
-    const b7 = a12 - a14
-    spectrum[8] = float32Round(b0 + b4)
-    spectrum[9] = float32Round(b1 + b5)
-    spectrum[12] = float32Round(b5 - b1)
-    const q0 = b2 + b7
-    const q1 = b3 - b6
-    spectrum[13] = float32Round(b0 - b4)
-    const q2 = b7 - b2
-    const q3 = b6 + b3
-    spectrum[10] = float32Round((q1 - q0) * scale)
-    spectrum[11] = float32Round((q1 + q0) * scale)
-    spectrum[14] = float32Round((q2 - q3) * scale)
-    spectrum[15] = float32Round((q2 + q3) * scale)
-  }
+  applyLeadRadix4Butterflies(spectrum, twiddles[2])
 
   let twiddleBlockOffset = 0
   for (let base = 16; base < 256; base += 16, twiddleBlockOffset += 2) {
@@ -490,45 +463,7 @@ export function forwardRealDft256(spectrum) {
     butterflySpan = quarterSpan
   }
 
-  const secondHalf = butterflySpan
-  for (let lane = 0; lane < butterflySpan; lane += 2) {
-    const firstReal = spectrum[lane]
-    const firstImaginary = spectrum[lane + 1]
-    const secondReal = spectrum[secondHalf + lane]
-    const secondImaginary = spectrum[secondHalf + lane + 1]
-    spectrum[lane] = float32Round(firstReal + secondReal)
-    spectrum[lane + 1] = float32Round(firstImaginary + secondImaginary)
-    spectrum[secondHalf + lane] = float32Round(firstReal - secondReal)
-    spectrum[secondHalf + lane + 1] = float32Round(
-      firstImaginary - secondImaginary
-    )
-  }
-
-  let low = 65
-  let high = 127
-  for (let forward = 2; forward < 128; forward += 2, low++, high--) {
-    const mirrored = 256 - forward
-    const realDifference = spectrum[forward] - spectrum[mirrored]
-    const imaginarySum = spectrum[forward + 1] + spectrum[mirrored + 1]
-    const rotationReal = 0.5 - twiddles[high]
-    const rotationImaginary = twiddles[low]
-    const rotatedReal =
-      rotationReal * realDifference - rotationImaginary * imaginarySum
-    const rotatedImaginary =
-      rotationReal * imaginarySum + rotationImaginary * realDifference
-    spectrum[forward] = float32Round(spectrum[forward] - rotatedReal)
-    spectrum[forward + 1] = float32Round(
-      spectrum[forward + 1] - rotatedImaginary
-    )
-    spectrum[mirrored] = float32Round(spectrum[mirrored] + rotatedReal)
-    spectrum[mirrored + 1] = float32Round(
-      spectrum[mirrored + 1] - rotatedImaginary
-    )
-  }
-  const originalImaginary = spectrum[1]
-  spectrum[1] = float32Round(spectrum[0] - originalImaginary)
-  spectrum[0] = float32Round(spectrum[0] + originalImaginary)
-  return spectrum
+  return finishRealDft(spectrum, 256, twiddles, 65, 127)
 }
 
 /**

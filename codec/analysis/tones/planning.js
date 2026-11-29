@@ -1,6 +1,9 @@
 /** Detached per-coding-unit ATRAC3plus tone analysis and residual planning. */
 
-import { channelCorrelationDb } from '../perceptual.js'
+import {
+  channelAndDifferencePower,
+  channelCorrelationDb,
+} from '../perceptual.js'
 import {
   extractToneCandidates,
   applyToneBand0UpperMask,
@@ -109,70 +112,6 @@ function captureToneSource(
 }
 
 /**
- * Accumulate channel power together with left-minus-right power in one pass.
- *
- * @param {Float32Array} first
- * @param {Float32Array} second
- * @param {Float64Array} destination
- * @returns {Float64Array}
- */
-function channelAndDifferencePower(first, second, destination) {
-  let first0 = 0
-  let first1 = 0
-  let first2 = 0
-  let first3 = 0
-  let second0 = 0
-  let second1 = 0
-  let second2 = 0
-  let second3 = 0
-  let difference0 = 0
-  let difference1 = 0
-  let difference2 = 0
-  let difference3 = 0
-  for (
-    let index = 0;
-    index < ANALYSIS_TONE_ANALYSIS_FRAME_SAMPLES;
-    index += 4
-  ) {
-    const firstValue0 = first[index]
-    const secondValue0 = second[index]
-    const delta0 = Math.fround(firstValue0 - secondValue0)
-    const firstValue2 = first[index + 2]
-    const secondValue2 = second[index + 2]
-    const delta2 = Math.fround(firstValue2 - secondValue2)
-    const firstValue1 = first[index + 1]
-    const secondValue1 = second[index + 1]
-    const delta1 = Math.fround(firstValue1 - secondValue1)
-    const firstValue3 = first[index + 3]
-    const secondValue3 = second[index + 3]
-    const delta3 = Math.fround(firstValue3 - secondValue3)
-    first0 = Math.fround(first0 + Math.fround(firstValue0 * firstValue0))
-    first2 = Math.fround(first2 + Math.fround(firstValue2 * firstValue2))
-    first1 = Math.fround(first1 + Math.fround(firstValue1 * firstValue1))
-    first3 = Math.fround(first3 + Math.fround(firstValue3 * firstValue3))
-    second0 = Math.fround(second0 + Math.fround(secondValue0 * secondValue0))
-    second2 = Math.fround(second2 + Math.fround(secondValue2 * secondValue2))
-    second1 = Math.fround(second1 + Math.fround(secondValue1 * secondValue1))
-    second3 = Math.fround(second3 + Math.fround(secondValue3 * secondValue3))
-    difference0 = Math.fround(difference0 + Math.fround(delta0 * delta0))
-    difference2 = Math.fround(difference2 + Math.fround(delta2 * delta2))
-    difference1 = Math.fround(difference1 + Math.fround(delta1 * delta1))
-    difference3 = Math.fround(difference3 + Math.fround(delta3 * delta3))
-  }
-  destination[0] = Math.fround(
-    Math.fround(Math.fround(first0 + first1) + first2) + first3
-  )
-  destination[1] = Math.fround(
-    Math.fround(Math.fround(second1 + second0) + second2) + second3
-  )
-  destination[2] = Math.fround(
-    Math.fround(Math.fround(difference0 + difference1) + difference2) +
-      difference3
-  )
-  return destination
-}
-
-/**
  * Compute signal power with float32-rounded accumulation for reference parity.
  *
  * @param {ArrayLike<number>} source
@@ -219,6 +158,7 @@ function measureToneFramePower(channelCount, activeBands, scratch) {
       const powers = channelAndDifferencePower(
         scratch.sourceRows[0][band],
         scratch.sourceRows[1][band],
+        ANALYSIS_TONE_ANALYSIS_FRAME_SAMPLES,
         scratch.powerTriplet
       )
       const leftWeight = Math.fround(powers[0] * 0.00390625)
