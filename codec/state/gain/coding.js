@@ -303,32 +303,6 @@ export class GainCodingChannel {
 }
 
 /**
- * Three selected two-bit gain-plane modes for both possible channels.
- */
-export class GainSyntaxModeProfile {
-  /**
-   * Allocate three mode selectors for each possible channel.
-   */
-  constructor() {
-    this.pointCount = new Uint8Array(CODING_UNIT_MAX_CHANNELS)
-    this.level = new Uint8Array(CODING_UNIT_MAX_CHANNELS)
-    this.location = new Uint8Array(CODING_UNIT_MAX_CHANNELS)
-  }
-
-  /**
-   * Reset the reusable gain syntax mode profile to its empty state without reallocating its storage.
-   *
-   * @returns {GainSyntaxModeProfile} This cleared reusable profile.
-   */
-  clear() {
-    this.pointCount.fill(0)
-    this.level.fill(0)
-    this.location.fill(0)
-    return this
-  }
-}
-
-/**
  * Preallocated immutable-after-selection gain coding plan.
  */
 export class GainCodingPlan {

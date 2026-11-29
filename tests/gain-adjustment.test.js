@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 
 import {
+  clampGainRecordOverflow,
   compareGainRecordAlternative,
+  gainPeakOverflows,
   maximumGainScaledMagnitude,
   maximumGainWindowMagnitude,
   planLowModeGainAdjustment,
@@ -121,12 +123,12 @@ describe('ATRAC3plus low-rate gain adjustment signal probes', () => {
     const scratch = pool.encoder.scratch.gain.configureAdjustment(2)
     expect(scratch.source).toBeInstanceOf(Float32Array)
     expect(scratch.source).toHaveLength(256)
-    expect(scratch.overflow.stateCapacity).toBe(32768)
     expect(pool.encoder.scratch.gain.adjustment).toBe(scratch)
     expect(pool.encoder.scratch.gain.configureAdjustment(2)).toBe(scratch)
+    expect(pool.encoder.scratch.gain.configureAdjustment(1)).toBe(scratch)
   })
 
-  it('matches whole-policy mono, stereo, and BFS reference oracles', () => {
+  it('matches mono, stereo, and greedy overflow clamping policies', () => {
     const monoBlocks = [new EncodeChannelState(0, 0)]
     const monoAnalysis = [new EncodeAnalysisState()]
     fillAnalysis(monoAnalysis[0], 0)
@@ -193,16 +195,40 @@ describe('ATRAC3plus low-rate gain adjustment signal probes', () => {
     const overflowDetected = new GainRecordPlan()
     overflowDetected.channelCount = 1
     setRecord(overflowDetected.records[0][0], [2, 10, 18, 27], [15, 8, 14, 6])
+    const scratch = new LowRateGainScratch()
     const overflow = planLowModeGainAdjustment(
       overflowBlocks,
       overflowAnalysis,
       1,
       0x0f,
       overflowDetected,
-      new LowRateGainScratch()
+      scratch
     )
-    expect(hashGainPlan(overflow)).toBe(0xe6ec97b02a0f61cen)
-    expect(codedRecord(overflow.records[0][0])).toEqual([2, [10, 18], [8, 9]])
+    expect(codedRecord(overflow.records[0][0])).toEqual([
+      3,
+      [2, 10, 18],
+      [9, 8, 9],
+    ])
+    const bandSamples = new Float32Array(256)
+    overflowAnalysis[0].copyBandSamples(0, 0, bandSamples)
+    const sourcePeak = maximumGainWindowMagnitude(bandSamples)
+    const clampedPeak = maximumGainScaledMagnitude(
+      bandSamples,
+      overflowBlocks[0].previousGainRecords[0],
+      overflow.records[0][0],
+      scratch
+    )
+    expect(gainPeakOverflows(sourcePeak, clampedPeak)).toBe(false)
+
+    const direct = record(4, [2, 10, 18, 27], [15, 8, 14, 6])
+    const directPeak = clampGainRecordOverflow(
+      bandSamples,
+      overflowBlocks[0].previousGainRecords[0],
+      direct,
+      scratch
+    )
+    expect(directPeak).toBe(clampedPeak)
+    expect(codedRecord(direct)).toEqual([3, [2, 10, 18], [9, 8, 9]])
   })
 
   it('returns a reusable detached publication and commits only on request', () => {
@@ -228,9 +254,9 @@ describe('ATRAC3plus low-rate gain adjustment signal probes', () => {
     expect(blocks[0].currentGainRecords[0].locations[0]).toBe(31)
     publication.commitTo(blocks)
     expect(codedRecord(blocks[0].currentGainRecords[0])).toEqual([
-      2,
-      [10, 18],
-      [8, 9],
+      3,
+      [2, 10, 18],
+      [9, 8, 9],
     ])
     expect(
       planLowModeGainAdjustment(blocks, analysis, 1, 0x0f, detected, scratch)

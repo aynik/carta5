@@ -19,10 +19,7 @@ import {
   LOCATION_CODEBOOK,
   GAIN_RECORDS,
 } from '../../core/constants.js'
-import {
-  GainCodingPlan,
-  GainSyntaxModeProfile,
-} from '../../state/gain/coding.js'
+import { GainCodingPlan } from '../../state/gain/coding.js'
 
 /**
  * Measure or emit one canonical gain symbol.
@@ -1035,30 +1032,6 @@ function prepareSyntaxSources(sources, recordCount, destination) {
 }
 
 /**
- * Copy selected gain syntax modes into caller-owned storage.
- *
- * @param {GainCodingPlan} plan
- * @param {GainSyntaxModeProfile} destination
- * @returns {GainSyntaxModeProfile}
- */
-export function captureGainSyntaxModes(plan, destination) {
-  if (
-    !(plan instanceof GainCodingPlan) ||
-    !(destination instanceof GainSyntaxModeProfile)
-  ) {
-    throw new TypeError('ATRAC3plus gain mode capture requires fixed storage')
-  }
-  destination.clear()
-  for (let channel = 0; channel < plan.channelCount; channel++) {
-    const syntax = plan.channels[channel].syntax
-    destination.pointCount[channel] = syntax.pointCountMode
-    destination.level[channel] = syntax.levelMode
-    destination.location[channel] = syntax.locationMode
-  }
-  return destination
-}
-
-/**
  * Select every gain plane into retained or temporary caller-owned syntax storage.
  *
  * @param {(EncodeChannelState|GainCodingChannel)[]} sources Gain-record sources by channel.
@@ -1082,93 +1055,6 @@ export function selectGainSyntax(sources, recordCount, coreMode, destination) {
     plan.bits += bits
   }
   return plan
-}
-
-/**
- * Force caller-selected gain modes and recompute their exact syntax accounting.
- *
- * @param {GainCodingChannel} channel
- * @param {GainCodingChannel|null} base
- * @param {number} channelIndex
- * @param {number} coreMode
- * @param {ArrayLike<number>} modes
- * @returns {null|number}
- */
-function applyFixedChannelModes(channel, base, channelIndex, coreMode, modes) {
-  const role = channelRole(channel.channelOrdinal)
-  const pointMode = modes.pointCount[channelIndex]
-  const pointBits = emitPointCounts(
-    channel,
-    base,
-    role,
-    pointMode,
-    coreMode,
-    null
-  )
-  if (pointBits >= GAIN_MODE_FORBIDDEN_BITS) return null
-  channel.syntax.pointCountMode = pointMode
-
-  const levelMode = modes.level[channelIndex]
-  const levelBits = emitLevels(channel, base, role, levelMode, null)
-  if (levelBits >= GAIN_MODE_FORBIDDEN_BITS) return null
-  channel.syntax.levelMode = levelMode
-
-  const locationMode = modes.location[channelIndex]
-  const locationBits = emitLocations(
-    channel,
-    base,
-    role,
-    locationMode,
-    coreMode,
-    null
-  )
-  if (locationBits >= GAIN_MODE_FORBIDDEN_BITS) return null
-  channel.syntax.locationMode = locationMode
-  return pointBits + levelBits + locationBits
-}
-
-/**
- * Return the exact cost of records under a supplied three-plane profile.
- *
- * @param {(EncodeChannelState|GainCodingChannel)[]} sources Gain-record sources by channel.
- * @param {number} recordCount Active gain-record count.
- * @param {number} coreMode Profile core-mode selector.
- * @param {GainSyntaxModeProfile} modes Supplied plane modes.
- * @param {GainCodingPlan} destination Non-retaining pricing state to overwrite.
- * @returns {number} Exact bit cost or the forbidden sentinel.
- */
-export function measureGainSyntaxBitsWithModes(
-  sources,
-  recordCount,
-  coreMode,
-  modes,
-  destination
-) {
-  if (
-    !(modes?.pointCount instanceof Uint8Array) ||
-    !(modes?.level instanceof Uint8Array) ||
-    !(modes?.location instanceof Uint8Array)
-  ) {
-    throw new TypeError('ATRAC3plus gain repricing requires a mode profile')
-  }
-  const plan = prepareSyntaxSources(sources, recordCount, destination)
-  for (let channel = 0; channel < plan.channelCount; channel++) {
-    const current = plan.channels[channel]
-    let bits = current.syntax.fixedBits
-    if (current.syntax.hasData !== 0) {
-      const payload = applyFixedChannelModes(
-        current,
-        channel === 0 ? null : plan.channels[0],
-        channel,
-        coreMode,
-        modes
-      )
-      if (payload === null) return GAIN_MODE_FORBIDDEN_BITS
-      bits += payload
-    }
-    plan.bits += bits
-  }
-  return plan.bits
 }
 
 /**

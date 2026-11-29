@@ -186,7 +186,6 @@ export const ANTI_PHASE_RATIO = Math.fround(1 - 1 / 32768)
 export const BAND_STRIDE = ANALYSIS_SLOTS * SUBBAND_SAMPLES
 
 /** Band0 max no edit change energy per bit. */
-export const BAND0_MAX_NO_EDIT_CHANGE_ENERGY_PER_BIT = 0.01
 
 /** Band0 source tail level. */
 export const BAND0_SOURCE_TAIL_LEVEL = 6
@@ -337,7 +336,6 @@ export const GAIN_MINIMUM = -6
 export const GAIN_MODE_FORBIDDEN_BITS = 0x4000
 
 /** Gain overflow state capacity. */
-export const GAIN_OVERFLOW_STATE_CAPACITY = 32768
 
 /** Gain point count maximum. */
 export const GAIN_POINT_COUNT_MAXIMUM = 7
@@ -503,10 +501,8 @@ export const QMF_SYNTHESIS_DELAY_SAMPLES = QMF_SYNTHESIS_DELAY_ROWS * QMF_BANDS
 export const RAW_BITS = 3
 
 /** Record merge max final change energy ratio. */
-export const RECORD_MERGE_MAX_FINAL_CHANGE_ENERGY_RATIO = 0.22
 
 /** Record merge strict shape error. */
-export const RECORD_MERGE_STRICT_SHAPE_ERROR = 0.2
 
 /** Reduction level ceiling. */
 export const REDUCTION_LEVEL_CEILING = 9
@@ -560,7 +556,6 @@ export const SPECTRUM_MODE_COUNT = 7
 export const GAIN_DETECTION_WINDOW_SAMPLES = 256
 
 /** Stereo merge max change energy per bit. */
-export const STEREO_MERGE_MAX_CHANGE_ENERGY_PER_BIT = 1e-7
 
 /** Subbands. */
 export const SUBBANDS = 16
@@ -709,12 +704,6 @@ export const ARENA_ENTRIES = 3 * GAIN_DETECTION_GROUP_ENTRIES
 /** Code-table context stride. */
 export const CODE_TABLE_CONTEXT_STRIDE =
   SPECTRUM_MODE_COUNT * CODE_TABLE_MODE_STRIDE
-
-/** Complete signal samples. */
-export const COMPLETE_SIGNAL_SAMPLES =
-  GAIN_DETECTION_MAX_CHANNELS *
-  GAIN_DETECTION_BANDS *
-  GAIN_DETECTION_WINDOW_SAMPLES
 
 /** Descriptors per context. */
 export const DESCRIPTORS_PER_CONTEXT =

@@ -36,10 +36,7 @@ import {
   GainMeasurementScratch,
   IntensityScratch,
 } from '../codec/state/analysis.js'
-import {
-  GainCodingPlan,
-  GainSyntaxModeProfile,
-} from '../codec/state/gain/coding.js'
+import { GainCodingPlan } from '../codec/state/gain/coding.js'
 import {
   GainAnalysisScratch,
   GainDetectionScratch,
@@ -152,8 +149,7 @@ describe('ATRAC3plus shared topology', () => {
     )
     const mono = pool.encoder.scratch.gain.adjustment
     expect(pool.encoder.scratch.gain.adjustmentDepth).toBe(1)
-    expect(mono.nested).toBeInstanceOf(LowRateGainScratch)
-    expect(mono.nested.nested).toBeNull()
+    expect(mono).toBeInstanceOf(LowRateGainScratch)
     initializeEncoderStream(
       resolveProfile({ bitrateKbps: 32, channels: 1, sampleRate: 44100 }),
       pool.encoder
@@ -166,9 +162,7 @@ describe('ATRAC3plus shared topology', () => {
     )
     const stereo = pool.encoder.scratch.gain.adjustment
     expect(pool.encoder.scratch.gain.adjustmentDepth).toBe(2)
-    expect(stereo).not.toBe(mono)
-    expect(stereo.nested.nested).toBeInstanceOf(LowRateGainScratch)
-    expect(stereo.nested.nested.nested).toBeNull()
+    expect(stereo).toBe(mono)
   })
 })
 
@@ -529,12 +523,6 @@ describe('ATRAC3plus persistent state', () => {
     expect(
       pool.encoder.frame.codeTableTransactions[0].candidateStates[0]
     ).not.toBe(pool.encoder.frame.codeTableTransactions[0].states[0])
-    expect(pool.encoder.frame.gainPlans[0]).not.toBe(
-      pool.encoder.scratch.gain.adjustment.syntaxPricing.workspace
-    )
-    expect(
-      pool.encoder.scratch.gain.adjustment.syntaxPricing.incumbentModes
-    ).toBeInstanceOf(GainSyntaxModeProfile)
     expect(pool.encoder.state.sharedCodingUnits).toHaveLength(MAX_CODING_UNITS)
     expect(pool.encoder.frame.pcmChannels[0]).toHaveLength(FRAME_SAMPLES)
     expect(pool.encoder.frame.pcmChannels[0]).not.toBe(

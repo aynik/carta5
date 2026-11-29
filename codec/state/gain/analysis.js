@@ -5,12 +5,10 @@ import {
   GAIN_SLOT_COUNT,
   GAIN_WINDOW_BLOCKS,
   ARENA_ENTRIES,
-  COMPLETE_SIGNAL_SAMPLES,
   GAIN_DETECTION_CURRENT,
   GAIN_DETECTION_BANDS,
   GAIN_DETECTION_SAMPLES,
   GAIN_DETECTION_MAX_CHANNELS,
-  GAIN_OVERFLOW_STATE_CAPACITY,
   GAIN_DETECTION_WINDOW_SAMPLES,
   GAIN_DETECTION_GROUP_ENTRIES,
   GAIN_DETECTION_NEXT,
@@ -23,7 +21,6 @@ import {
   PeakEnvelopeComparison,
   SignalComparison,
 } from '../analysis.js'
-import { GainCodingPlan, GainSyntaxModeProfile } from './coding.js'
 import { GainScaleScratch } from '../transform.js'
 
 import { GAIN_POINT_FIELDS } from '../../core/tables.js'
@@ -485,153 +482,11 @@ export class GainRecordPolicyScratch {
 }
 
 /**
- * Round a requested hash capacity up to the next power of two.
- *
- * @param {number} value
- * @returns {number}
- */
-function nextPowerOfTwo(value) {
-  let result = 1
-  while (result < value) result *= 2
-  return result
-}
-
-/**
- * Fixed-frontier graph and uniqueness index for gain-overflow reduction.
- */
-export class GainOverflowScratch {
-  /**
-   * Allocate a bounded graph and hash index.
-   *
-   * @param {number} [stateCapacity] Maximum retained frontier states.
-   */
-  constructor(stateCapacity = GAIN_OVERFLOW_STATE_CAPACITY) {
-    if (!Number.isInteger(stateCapacity) || stateCapacity < 1) {
-      throw new RangeError('gain-overflow state capacity must be positive')
-    }
-    const hashCapacity = nextPowerOfTwo(stateCapacity * 2)
-    this.stateCapacity = stateCapacity
-    this.entries = new Uint8Array(stateCapacity)
-    this.locations = new Uint8Array(stateCapacity * GAIN_SLOT_COUNT)
-    this.levels = new Uint8Array(stateCapacity * GAIN_SLOT_COUNT)
-    this.peaks = new Float32Array(stateCapacity)
-    this.stepCounts = new Uint8Array(stateCapacity)
-    this.terminalIndices = new Uint32Array(stateCapacity)
-    this.candidateStateIndices = new Uint32Array(stateCapacity)
-    this.candidateDifferenceEnergies = new Float64Array(stateCapacity)
-    this.hashSlots = new Uint32Array(hashCapacity)
-    this.hashMask = hashCapacity - 1
-    this.dropEntries = new Int32Array(GAIN_SLOT_COUNT)
-    this.sourceRecord = new GainRecord()
-    this.candidateRecord = new GainRecord()
-    this.stateCount = 0
-    this.terminalCount = 0
-    this.candidateCount = 0
-  }
-}
-
-/**
- * Common gain-record fields of an encoder channel or detached candidate.
- *
- * @typedef {object} GainCandidateBlock
- * @property {i32} channelOrdinal Coding-unit channel ordinal.
- * @property {GainRecord[]} currentGainRecords Current-frame gain records.
- * @property {GainRecord[]} previousGainRecords Previous-frame gain records.
- */
-
-/**
- * @typedef {object} GainOverflowIncumbent
- * @property {GainRecord} record Detached candidate record.
- * @property {number} peak Gain-scaled peak measurement.
- * @property {SignalComparison} effect Measured signal change.
- * @property {number|null} syntaxBits Cached syntax cost, or null before counting.
- */
-
-/**
- * Allocate detached previous/current gain records for one candidate channel block.
- *
- * @returns {GainCandidateBlock}
- */
-function createGainCandidateBlock() {
-  return {
-    channelOrdinal: 0,
-    currentGainRecords: Array.from(
-      { length: GAIN_DETECTION_BANDS },
-      () => new GainRecord()
-    ),
-    previousGainRecords: Array.from(
-      { length: GAIN_DETECTION_BANDS },
-      () => new GainRecord()
-    ),
-  }
-}
-
-/**
- * Allocate the maximum channel bank of detached gain candidate blocks.
- *
- * @returns {GainCandidateBlock[]}
- */
-function createGainCandidateBank() {
-  return Array.from(
-    { length: GAIN_DETECTION_MAX_CHANNELS },
-    createGainCandidateBlock
-  )
-}
-
-/**
- * Allocate fixed band and paired-record storage for stereo gain-merge candidates.
- *
- * @returns {object} Captured gain history.
- */
-function createStereoMergeFrontier() {
-  return {
-    count: 0,
-    bands: new Uint8Array(GAIN_DETECTION_BANDS),
-    records: Array.from({ length: GAIN_DETECTION_BANDS }, () => [
-      new GainRecord(),
-      new GainRecord(),
-    ]),
-  }
-}
-
-/**
- * Allocate per-channel storage for neighboring-band gain-merge candidates.
- *
- * @returns {object} Captured gain history.
- */
-function createAdjacentMergeFrontier() {
-  return {
-    counts: new Uint8Array(GAIN_DETECTION_MAX_CHANNELS),
-    bands: Array.from(
-      { length: GAIN_DETECTION_MAX_CHANNELS },
-      () => new Uint8Array(GAIN_DETECTION_BANDS)
-    ),
-    records: Array.from({ length: GAIN_DETECTION_MAX_CHANNELS }, () =>
-      Array.from({ length: GAIN_DETECTION_BANDS }, () => new GainRecord())
-    ),
-  }
-}
-
-/**
- * Allocate one detached incumbent gain candidate for every record slot.
- *
- * @returns {GainOverflowIncumbent[]}
- */
-function createOverflowIncumbentCandidates() {
-  return Array.from({ length: GAIN_SLOT_COUNT }, () => ({
-    record: new GainRecord(),
-    peak: 0,
-    effect: new SignalComparison(),
-    syntaxBits: null,
-  }))
-}
-
-/**
- * Return the nested adjustment depth required by one coding-unit policy.
+ * Return the adjustment policy level required by one coding-unit profile.
  *
  * @param {number} channelCount Active coding-unit channels.
  * @param {number} coreMode Profile core-mode selector.
- * @returns {number} Negative one when adjustment is unused, otherwise the required nested depth.
+ * @returns {number} Negative one when adjustment is unused, otherwise a non-negative policy level.
  */
 export function lowRateGainScratchDepth(channelCount, coreMode) {
   if (channelCount === 1) return coreMode < 0x10 ? 1 : -1
@@ -640,73 +495,31 @@ export function lowRateGainScratchDepth(channelCount, coreMode) {
 }
 
 /**
- * Complete fixed numerical and policy work for low-rate gain adjustment.
+ * Fixed numerical and policy work for low-rate gain adjustment.
+ * @nativeStable Own data descriptors and field order stay fixed after construction.
  */
 export class LowRateGainScratch {
   /**
-   * Allocate nested candidate work to a bounded retry depth, sharing one
-   * non-reentrant leaf overflow frontier across levels.
-   *
-   * @param {number} [nestedDepth=2] Remaining nested adjustment depth.
-   * @param {GainOverflowScratch} [sharedOverflow] Reusable leaf overflow scratch.
+   * Allocate reusable window, scale, envelope, and publication storage.
    */
-  constructor(nestedDepth = 2, sharedOverflow = new GainOverflowScratch()) {
-    if (!Number.isInteger(nestedDepth) || nestedDepth < 0) {
-      throw new RangeError('ATRAC3plus nested gain scratch depth is invalid')
-    }
+  constructor() {
     this.source = new Float32Array(GAIN_DETECTION_WINDOW_SAMPLES)
     this.incumbent = new Float32Array(GAIN_DETECTION_WINDOW_SAMPLES)
     this.candidate = new Float32Array(GAIN_DETECTION_WINDOW_SAMPLES)
-    this.completeIncumbent = new Float32Array(COMPLETE_SIGNAL_SAMPLES)
-    this.completeCandidate = new Float32Array(COMPLETE_SIGNAL_SAMPLES)
     this.gainScale = new GainScaleScratch()
     this.effect = new SignalComparison()
-    this.loweredEffect = new SignalComparison()
     this.peakEnvelopes = new PeakEnvelopeComparison(GAIN_WINDOW_BLOCKS)
     this.recordPolicy = new GainRecordPolicyScratch()
-    this.overflow = sharedOverflow
-    this.overflowIncumbentCandidates = createOverflowIncumbentCandidates()
-    this.overflowIncumbentCount = 0
-    this.selectedBlocks = createGainCandidateBank()
-    this.candidateBlocks = createGainCandidateBank()
-    this.postStereoBlocks = createGainCandidateBank()
-    this.preOverflowBlocks = createGainCandidateBank()
-    this.monoSources = new Array(1)
-    this.stereoSources = new Array(GAIN_DETECTION_MAX_CHANNELS)
     this.publication = new GainRecordPlan(
       GAIN_DETECTION_MAX_CHANNELS,
       GAIN_DETECTION_BANDS
     )
-    this.stereoFrontier = createStereoMergeFrontier()
-    this.band0FrontierActive = new Uint8Array(GAIN_DETECTION_MAX_CHANNELS)
-    this.band0FrontierRecords = Array.from(
-      { length: GAIN_DETECTION_MAX_CHANNELS },
-      () => new GainRecord()
-    )
-    this.adjacentFrontier = createAdjacentMergeFrontier()
-    this.temporaryRecord = new GainRecord()
-    this.selectedRecord = new GainRecord()
-    this.overflowSourceRecord = new GainRecord()
-    this.overflowPreviousRecord = new GainRecord()
-    this.syntaxPricing = {
-      workspace: new GainCodingPlan(),
-      incumbentModes: new GainSyntaxModeProfile(),
-      incumbentBits: 0,
-    }
-    this.lowered = {
-      incumbentBits: 0,
-      fixedModeBits: 0,
-      optimizedBits: 0,
-    }
-    this.nested =
-      nestedDepth > 0
-        ? new LowRateGainScratch(nestedDepth - 1, sharedOverflow)
-        : null
   }
 }
 
 /**
  * Complete stage-private work shared by gain detection and adjustment.
+ * @nativeStable Own data descriptors and field order stay fixed after construction.
  */
 export class GainAnalysisScratch {
   /**
@@ -719,7 +532,7 @@ export class GainAnalysisScratch {
   }
 
   /**
-   * Match low-rate adjustment storage to the deepest active coding-unit policy.
+   * Configure low-rate adjustment storage for the active stream policy.
    *
    * @param {number} nestedDepth Negative one when the profile never adjusts gain.
    * @returns {LowRateGainScratch|null} Configured reusable adjustment storage.
@@ -732,11 +545,12 @@ export class GainAnalysisScratch {
     ) {
       throw new RangeError('ATRAC3plus gain scratch depth is invalid')
     }
-    if (nestedDepth !== this.adjustmentDepth) {
-      this.adjustment =
-        nestedDepth < 0 ? null : new LowRateGainScratch(nestedDepth)
-      this.adjustmentDepth = nestedDepth
+    if (nestedDepth < 0) {
+      this.adjustment = null
+    } else if (this.adjustment === null) {
+      this.adjustment = new LowRateGainScratch()
     }
+    this.adjustmentDepth = nestedDepth
     return this.adjustment
   }
 }

@@ -3,23 +3,13 @@ import { packableSymbolBits } from '../codec/syntax/entropy.js'
 import { GainRecord } from '../codec/state/gain/coding.js'
 import { GAIN_LEVEL_CODEBOOK_B_CODE_LENGTHS } from '../codec/core/tables.js'
 import {
-  captureGainSyntaxModes,
-  measureGainSyntaxBitsWithModes,
   packGainSection,
   selectGainSyntax,
 } from '../codec/syntax/gain/writer.js'
 import { unpackGainChannel } from '../codec/syntax/gain/reader.js'
 import { BitReader, BitCounter, BitWriter } from '../codec/syntax/bitstream.js'
 import { DecodeGainFrame } from '../codec/state/decoder/image.js'
-import { GAIN_MODE_FORBIDDEN_BITS } from '../codec/core/constants.js'
-import {
-  GainCodingPlan,
-  GainSyntaxModeProfile,
-} from '../codec/state/gain/coding.js'
-
-const U64_MASK = 0xffffffffffffffffn
-const FNV_OFFSET = 0xcbf29ce484222325n
-const FNV_PRIME = 0x100000001b3n
+import { GainCodingPlan } from '../codec/state/gain/coding.js'
 
 function gainSource(channelOrdinal) {
   return {
@@ -85,40 +75,6 @@ function oracleCases() {
   return cases
 }
 
-function fixedModeCostHash(sources, recordCount, coreMode) {
-  const channelModes = sources.length === 1 ? 1 : 4
-  const profile = new GainSyntaxModeProfile()
-  const scratch = new GainCodingPlan()
-  let hash = FNV_OFFSET
-  const combinations = 64 * channelModes * channelModes * channelModes
-  for (let packed = 0; packed < combinations; packed++) {
-    let cursor = packed
-    profile.pointCount[0] = cursor & 3
-    cursor >>>= 2
-    profile.level[0] = cursor & 3
-    cursor >>>= 2
-    profile.location[0] = cursor & 3
-    cursor >>>= 2
-    if (sources.length === 2) {
-      profile.pointCount[1] = cursor & 3
-      cursor >>>= 2
-      profile.level[1] = cursor & 3
-      cursor >>>= 2
-      profile.location[1] = cursor & 3
-    }
-    const bits = measureGainSyntaxBitsWithModes(
-      sources,
-      recordCount,
-      coreMode,
-      profile,
-      scratch
-    )
-    hash ^= BigInt(bits)
-    hash = (hash * FNV_PRIME) & U64_MASK
-  }
-  return hash
-}
-
 function expectDecodedGain(actual, expected) {
   expect([
     actual.hasData,
@@ -161,14 +117,22 @@ describe('ATRAC3plus gain syntax pricing', () => {
     ).toBeNull()
   })
 
-  it('selects and reprices a bound stereo plan exactly', () => {
+  it('selects and packs a bound stereo plan exactly', () => {
     const sources = stereoBaseSources()
     const plan = selectGainSyntax(sources, 2, 0x13, new GainCodingPlan())
-    const modes = captureGainSyntaxModes(plan, new GainSyntaxModeProfile())
     expect(plan.bits).toBe(58)
-    expect([...modes.pointCount]).toEqual([0, 3])
-    expect([...modes.level]).toEqual([0, 3])
-    expect([...modes.location]).toEqual([0, 1])
+    expect([
+      plan.channels[0].syntax.pointCountMode,
+      plan.channels[1].syntax.pointCountMode,
+    ]).toEqual([0, 3])
+    expect([
+      plan.channels[0].syntax.levelMode,
+      plan.channels[1].syntax.levelMode,
+    ]).toEqual([0, 3])
+    expect([
+      plan.channels[0].syntax.locationMode,
+      plan.channels[1].syntax.locationMode,
+    ]).toEqual([0, 1])
     expect(plan.channels[0].syntax.effectiveCount).toBe(2)
     expect(plan.channels[0].syntax.transmittedCount).toBe(1)
     expect(plan.channels[0].syntax.hasDelta).toBe(1)
@@ -188,11 +152,6 @@ describe('ATRAC3plus gain syntax pricing', () => {
     expectDecodedGain(decoded[0], plan.channels[0])
     expectDecodedGain(decoded[1], plan.channels[1])
 
-    const repriced = new GainCodingPlan()
-    expect(
-      measureGainSyntaxBitsWithModes(sources, 2, 0x13, modes, repriced)
-    ).toBe(58)
-
     expect(plan.channels[0].records).toBe(sources[0].currentGainRecords)
   })
 
@@ -204,11 +163,19 @@ describe('ATRAC3plus gain syntax pricing', () => {
       coreMode,
       new GainCodingPlan()
     )
-    const modes = captureGainSyntaxModes(plan, new GainSyntaxModeProfile())
     expect(plan.bits).toBe(74)
-    expect([...modes.pointCount]).toEqual([2, 3])
-    expect([...modes.level]).toEqual([3, 1])
-    expect([...modes.location]).toEqual([3, 1])
+    expect([
+      plan.channels[0].syntax.pointCountMode,
+      plan.channels[1].syntax.pointCountMode,
+    ]).toEqual([2, 3])
+    expect([
+      plan.channels[0].syntax.levelMode,
+      plan.channels[1].syntax.levelMode,
+    ]).toEqual([3, 1])
+    expect([
+      plan.channels[0].syntax.locationMode,
+      plan.channels[1].syntax.locationMode,
+    ]).toEqual([3, 1])
     const syntax = plan.channels[0].syntax
     expect([
       syntax.levelWidth,
@@ -218,17 +185,8 @@ describe('ATRAC3plus gain syntax pricing', () => {
     ]).toEqual([1, 8, 1, 10])
   })
 
-  it('matches reference across every fixed mode profile in seven fixtures', () => {
+  it('matches reference bit counts and unpack roundtrips across seven fixtures', () => {
     const expectedSelected = [58, 67, 67, 67, 94, 74, 1]
-    const expectedHashes = [
-      0xf688b323a2e96d5dn,
-      0x960421968c3faff2n,
-      0xeabcb6823c618ea5n,
-      0x13fe542ab91202c3n,
-      0x8636b3a3e12df699n,
-      0x42b420b040a520b5n,
-      0xea7805377dec9065n,
-    ]
     for (const [
       index,
       [sources, recordCount, coreMode],
@@ -240,9 +198,6 @@ describe('ATRAC3plus gain syntax pricing', () => {
         new GainCodingPlan()
       )
       expect(plan.bits).toBe(expectedSelected[index])
-      expect(fixedModeCostHash(sources, recordCount, coreMode)).toBe(
-        expectedHashes[index]
-      )
       const counter = new BitCounter()
       packGainSection(plan, counter)
       expect(counter.bitPosition).toBe(plan.bits)
@@ -263,23 +218,6 @@ describe('ATRAC3plus gain syntax pricing', () => {
       }
       expect(reader.bitPosition).toBe(plan.bits)
     }
-  })
-
-  it('returns the reference forbidden sentinel for an unavailable profile', () => {
-    const [sources] = oracleCases()[0]
-    const modes = new GainSyntaxModeProfile()
-    modes.pointCount.set([3, 0])
-    modes.level.set([0, 0])
-    modes.location.set([3, 0])
-    expect(
-      measureGainSyntaxBitsWithModes(
-        sources,
-        2,
-        0x0f,
-        modes,
-        new GainCodingPlan()
-      )
-    ).toBe(GAIN_MODE_FORBIDDEN_BITS)
   })
 
   it('preserves fixed plan identities across repeated selection', () => {
