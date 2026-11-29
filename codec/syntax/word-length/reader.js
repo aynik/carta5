@@ -13,12 +13,12 @@ import { WordLengthDecodeScratch } from '../../state/decoder/syntax.js'
 import { BitReader } from '../bitstream.js'
 import {
   IO_WORD_LENGTH_DECODER_MASK,
-  IO_WORD_LENGTH_DECODER_SHAPE_BASE_STRIDE,
-  IO_WORD_LENGTH_DECODER_SHAPE_SHIFT_STRIDE,
-  TAIL_NONE,
-  TAIL_ONES_OR_BITS,
-  TAIL_RUN,
-  TAIL_ZERO,
+  WORD_LENGTH_SHAPE_BASE_STRIDE,
+  WORD_LENGTH_SHAPE_SHIFT_STRIDE,
+  TAIL_MODE_NONE,
+  TAIL_MODE_ONES_OR_BITS,
+  TAIL_MODE_RUN,
+  TAIL_MODE_ZERO,
 } from '../../core/constants.js'
 
 /**
@@ -81,7 +81,7 @@ function readTail(channelOrdinal, limit, zeroCountIsFull, reader, scratch) {
   const mode = reader.read(2)
   scratch.tailMode = mode
   scratch.tailExtra = 0
-  if (mode === TAIL_NONE) {
+  if (mode === TAIL_MODE_NONE) {
     scratch.tailCount = limit
     return scratch
   }
@@ -95,7 +95,7 @@ function readTail(channelOrdinal, limit, zeroCountIsFull, reader, scratch) {
     })
   }
   scratch.tailCount = count
-  if (mode === TAIL_RUN) {
+  if (mode === TAIL_MODE_RUN) {
     scratch.tailExtra = reader.read(2) + (channelOrdinal === 0 ? 1 : 3)
   }
   return scratch
@@ -112,14 +112,14 @@ function readTail(channelOrdinal, limit, zeroCountIsFull, reader, scratch) {
  */
 function fillTail(values, channelOrdinal, limit, tail, reader) {
   const count = tail.tailCount
-  if (tail.tailMode === TAIL_ZERO) {
+  if (tail.tailMode === TAIL_MODE_ZERO) {
     values.fill(0, count, limit)
-  } else if (tail.tailMode === TAIL_ONES_OR_BITS) {
+  } else if (tail.tailMode === TAIL_MODE_ONES_OR_BITS) {
     if (channelOrdinal === 0) values.fill(1, count, limit)
     else {
       for (let band = count; band < limit; band++) values[band] = reader.read(1)
     }
-  } else if (tail.tailMode === TAIL_RUN) {
+  } else if (tail.tailMode === TAIL_MODE_RUN) {
     const end =
       channelOrdinal === 0 ? limit - tail.tailExtra : count + tail.tailExtra
     if (
@@ -177,8 +177,8 @@ function shapeBaseValue(base, shift, band) {
   const slot = SHAPE_INDEX_BY_QUANTIZATION_UNIT[band]
   if (slot === 0) return base
   const table =
-    base * IO_WORD_LENGTH_DECODER_SHAPE_BASE_STRIDE +
-    shift * IO_WORD_LENGTH_DECODER_SHAPE_SHIFT_STRIDE
+    base * WORD_LENGTH_SHAPE_BASE_STRIDE +
+    shift * WORD_LENGTH_SHAPE_SHIFT_STRIDE
   return base - WORD_LENGTH_SHAPE_CODEBOOK[table + slot - 1]
 }
 

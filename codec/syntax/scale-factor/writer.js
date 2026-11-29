@@ -16,8 +16,8 @@ import {
   SCALE_FACTOR_RANGE_MAX_WIDTH,
   IO_SCALE_FACTOR_SYNTAX_CODEBOOK_HEADER_BITS,
   FIVE_BAND_AVERAGE_SCALE,
-  IO_SCALE_FACTOR_SYNTAX_GROUP_FIRST_BIAS,
-  IO_SCALE_FACTOR_SYNTAX_GROUP_MASK,
+  SCALE_FACTOR_GROUP_FIRST_BIAS,
+  SCALE_FACTOR_GROUP_MASK,
   MODE1_RAW_HEADER_BITS,
   MODE1_SHAPE_HEADER_BITS,
   MODE3_RAW_HEADER_BITS,
@@ -25,9 +25,9 @@ import {
   SCALE_FACTOR_FORBIDDEN_BITS,
   SCALE_FACTOR_MASK,
   IO_SCALE_FACTOR_SYNTAX_SCALE_FACTOR_RAW_BITS,
-  IO_SCALE_FACTOR_SYNTAX_SHAPE_BIAS,
+  SCALE_FACTOR_SHAPE_BIAS,
   SHAPE_CODEBOOK_COUNT,
-  IO_SCALE_FACTOR_SYNTAX_SHAPE_CODEBOOK_STRIDE,
+  SCALE_FACTOR_SHAPE_CODEBOOK_STRIDE,
 } from '../../core/constants.js'
 import {
   ScaleFactorCodingPlan,
@@ -132,7 +132,7 @@ function shapeCodebookDelta(codebook, group) {
   if (group === 0) return 0
   return signedByte(
     SCALE_FACTOR_SHAPE_CODEBOOK[
-      codebook * IO_SCALE_FACTOR_SYNTAX_SHAPE_CODEBOOK_STRIDE + group - 1
+      codebook * SCALE_FACTOR_SHAPE_CODEBOOK_STRIDE + group - 1
     ]
   )
 }
@@ -364,9 +364,8 @@ function shapeRangePlan(values, offset, count, slot, scratch) {
     let valid = true
     for (let band = 0; band < lead; band++) {
       if (
-        ((values[offset + band] | 0) + IO_SCALE_FACTOR_SYNTAX_SHAPE_BIAS) >>>
-          0 >
-        IO_SCALE_FACTOR_SYNTAX_GROUP_MASK
+        ((values[offset + band] | 0) + SCALE_FACTOR_SHAPE_BIAS) >>> 0 >
+        SCALE_FACTOR_GROUP_MASK
       ) {
         valid = false
         break
@@ -380,10 +379,7 @@ function shapeRangePlan(values, offset, count, slot, scratch) {
       minimum = Math.min(minimum, value)
       maximum = Math.max(maximum, value)
     }
-    if (
-      (minimum + IO_SCALE_FACTOR_SYNTAX_SHAPE_BIAS) >>> 0 >
-      IO_SCALE_FACTOR_SYNTAX_GROUP_MASK
-    )
+    if ((minimum + SCALE_FACTOR_SHAPE_BIAS) >>> 0 > SCALE_FACTOR_GROUP_MASK)
       continue
     const range = maximum - minimum
     const width =
@@ -470,17 +466,16 @@ function groupedDeltaCosts(values, offset, count, costs) {
   costs.fill(4)
   let previous = values[offset] | 0
   if (
-    (previous + IO_SCALE_FACTOR_SYNTAX_GROUP_FIRST_BIAS) >>> 0 >
-    IO_SCALE_FACTOR_SYNTAX_GROUP_MASK
+    (previous + SCALE_FACTOR_GROUP_FIRST_BIAS) >>> 0 >
+    SCALE_FACTOR_GROUP_MASK
   )
     return false
   for (let band = 1; band < count; band++) {
     const current = values[offset + band] | 0
     const full = (current - previous) & SCALE_FACTOR_MASK
     previous = current
-    if ((full - IO_SCALE_FACTOR_SYNTAX_GROUP_FIRST_BIAS) >>> 0 <= 0x30)
-      return false
-    const code = full & IO_SCALE_FACTOR_SYNTAX_GROUP_MASK
+    if ((full - SCALE_FACTOR_GROUP_FIRST_BIAS) >>> 0 <= 0x30) return false
+    const code = full & SCALE_FACTOR_GROUP_MASK
     for (let codebook = 0; codebook < 4; codebook++) {
       const bits = packableSymbolBits(
         SCALE_FACTOR_GROUP_CODEBOOKS[codebook],
@@ -724,10 +719,7 @@ function packRangePayload(values, offset, count, encode, shape, sink) {
   for (let band = 0; band < count; band++) {
     const value = values[offset + band] | 0
     if (band < lead) {
-      sink.write(
-        shape ? value + IO_SCALE_FACTOR_SYNTAX_SHAPE_BIAS : value,
-        shape ? 4 : 6
-      )
+      sink.write(shape ? value + SCALE_FACTOR_SHAPE_BIAS : value, shape ? 4 : 6)
     } else if (width !== 0) {
       sink.write(value - base, width)
     }
@@ -759,7 +751,7 @@ function packPrimary(block, count, mode, sink) {
       sink.write(encode.codebookIndex, 6)
       sink.write(encode.lead, 5)
       sink.write(encode.width, 2)
-      sink.write((encode.base | 0) + IO_SCALE_FACTOR_SYNTAX_SHAPE_BIAS, 4)
+      sink.write((encode.base | 0) + SCALE_FACTOR_SHAPE_BIAS, 4)
       packRangePayload(values, offset, count, encode, true, sink)
     }
     return
@@ -784,13 +776,13 @@ function packPrimary(block, count, mode, sink) {
   sink.write(encode.mode, 2)
   sink.write(encode.baseValue, 6)
   sink.write(encode.codebookIndex, 6)
-  sink.write(previous + IO_SCALE_FACTOR_SYNTAX_GROUP_FIRST_BIAS, 4)
+  sink.write(previous + SCALE_FACTOR_GROUP_FIRST_BIAS, 4)
   for (let band = 1; band < count; band++) {
     const current = values[offset + band] | 0
     writeCanonical(
       SCALE_FACTOR_GROUP_CODEBOOKS,
       encode.mode,
-      (current - previous) & IO_SCALE_FACTOR_SYNTAX_GROUP_MASK,
+      (current - previous) & SCALE_FACTOR_GROUP_MASK,
       sink
     )
     previous = current

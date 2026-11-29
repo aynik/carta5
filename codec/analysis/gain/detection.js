@@ -22,22 +22,22 @@ import { saturatingInt32FromFloat } from '../../utils.js'
 import {
   BOUNDARY_END,
   BOUNDARY_START,
-  ANALYSIS_GAIN_DETECTION_CURRENT,
+  GAIN_DETECTION_CURRENT,
   EXPAND_AFTER,
   EXPAND_BEFORE,
-  ANALYSIS_GAIN_DETECTION_GAIN_BANDS,
+  GAIN_DETECTION_BANDS,
   GAIN_CONTROL_LOG2_E,
   GAIN_CONTROL_SPAN_OFFSET_8,
   GAIN_CONTROL_SPAN_OFFSET_16,
   GAIN_CONTROL_SPAN_OFFSET_32,
   GAIN_CONTROL_START_OFFSET,
   GAIN_FLOATS_PER_BLOCK,
-  ANALYSIS_GAIN_DETECTION_GAIN_MAX_CHANNELS,
-  ANALYSIS_GAIN_DETECTION_GAIN_PREFIX_SAMPLES,
-  ANALYSIS_GAIN_DETECTION_GROUP_ENTRIES,
-  ANALYSIS_GAIN_DETECTION_NEXT,
-  ANALYSIS_GAIN_DETECTION_NO_ENTRY,
-  ANALYSIS_GAIN_DETECTION_PREVIOUS,
+  GAIN_DETECTION_MAX_CHANNELS,
+  GAIN_DETECTION_PREFIX_SAMPLES,
+  GAIN_DETECTION_GROUP_ENTRIES,
+  GAIN_DETECTION_NEXT,
+  GAIN_DETECTION_NO_ENTRY,
+  GAIN_DETECTION_PREVIOUS,
   REDUCTION_LEVEL_CEILING,
   REDUCTION_LEVEL_FLOOR,
   GAIN_WINDOW_BLOCKS,
@@ -69,7 +69,7 @@ import {
  * @returns {i32}
  */
 function generationSlot(generation, index) {
-  return generation * ANALYSIS_GAIN_DETECTION_GROUP_ENTRIES + index
+  return generation * GAIN_DETECTION_GROUP_ENTRIES + index
 }
 
 /**
@@ -131,14 +131,11 @@ function commitBandState(
   persisted.currentPeakIndex = state.currentPeakIndex >>> 0
   persisted.previousPeak = state.previousPeak
   persisted.currentPeak = state.currentPeak
-  persisted.pointCounts[0] = state.pointCounts[ANALYSIS_GAIN_DETECTION_CURRENT]
-  persisted.pointCounts[1] = state.pointCounts[ANALYSIS_GAIN_DETECTION_NEXT]
-  persisted.disabledCounts[0] =
-    state.disabledCounts[ANALYSIS_GAIN_DETECTION_CURRENT]
-  persisted.disabledCounts[1] =
-    state.disabledCounts[ANALYSIS_GAIN_DETECTION_NEXT]
-  persisted.duplicateCount =
-    state.duplicateCounts[ANALYSIS_GAIN_DETECTION_CURRENT]
+  persisted.pointCounts[0] = state.pointCounts[GAIN_DETECTION_CURRENT]
+  persisted.pointCounts[1] = state.pointCounts[GAIN_DETECTION_NEXT]
+  persisted.disabledCounts[0] = state.disabledCounts[GAIN_DETECTION_CURRENT]
+  persisted.disabledCounts[1] = state.disabledCounts[GAIN_DETECTION_NEXT]
+  persisted.duplicateCount = state.duplicateCounts[GAIN_DETECTION_CURRENT]
 }
 
 /**
@@ -166,7 +163,7 @@ export function configureGainDetectionRequest(
   if (
     !Number.isInteger(channelCount) ||
     channelCount < 1 ||
-    channelCount > ANALYSIS_GAIN_DETECTION_GAIN_MAX_CHANNELS
+    channelCount > GAIN_DETECTION_MAX_CHANNELS
   ) {
     throw new RangeError('ATRAC3plus gain detector supports mono or stereo')
   }
@@ -184,10 +181,7 @@ export function configureGainDetectionRequest(
         : false
   const lowMode = lowRateGainScratchDepth(channelCount, coreMode) >= 0
   destination.correlationStartBand = Math.max(correlationStartBand, 6)
-  destination.bandCount = Math.min(
-    bandCount,
-    ANALYSIS_GAIN_DETECTION_GAIN_BANDS
-  )
+  destination.bandCount = Math.min(bandCount, GAIN_DETECTION_BANDS)
   destination.spanShift = !fullRate ? 0.35 : lowMode ? 0.15 : 0
   destination.coreMode = coreMode
   destination.lowMode = lowMode
@@ -204,9 +198,7 @@ export function configureGainDetectionRequest(
  * @nativeUnchecked Search positions identify a populated ordering entry or the no-entry sentinel.
  */
 function orderIndex(order, position) {
-  return position !== ANALYSIS_GAIN_DETECTION_NO_ENTRY
-    ? order.indices[position]
-    : 0
+  return position !== GAIN_DETECTION_NO_ENTRY ? order.indices[position] : 0
 }
 
 /**
@@ -218,9 +210,9 @@ function orderIndex(order, position) {
  */
 function orderNext(order, position) {
   const next = position + 1
-  return position !== ANALYSIS_GAIN_DETECTION_NO_ENTRY && next < order.length
+  return position !== GAIN_DETECTION_NO_ENTRY && next < order.length
     ? next
-    : ANALYSIS_GAIN_DETECTION_NO_ENTRY
+    : GAIN_DETECTION_NO_ENTRY
 }
 
 /**
@@ -271,7 +263,7 @@ function expandPointState(source, order, expansion, destination) {
   const head = orderIndex(order, source.indexPosition)
   const limit = expansion === EXPAND_BEFORE ? source.start : source.end
   let position = orderNext(order, source.indexPosition)
-  while (position !== ANALYSIS_GAIN_DETECTION_NO_ENTRY) {
+  while (position !== GAIN_DETECTION_NO_ENTRY) {
     const index = order.indices[position]
     const inside =
       expansion === EXPAND_BEFORE
@@ -567,7 +559,7 @@ function computePointBudget(
  */
 function emitGainPointEntries(span, budget, destination, arena, counts) {
   const step = (budget.bitCount * destination.stride) | 0
-  let endEntry = ANALYSIS_GAIN_DETECTION_NO_ENTRY
+  let endEntry = GAIN_DETECTION_NO_ENTRY
   if (!spanTouches(span, BOUNDARY_END, destination)) {
     const endIndex = counts[span.endGroup + 1]
     endEntry = generationSlot(span.endGroup + 1, endIndex)
@@ -596,7 +588,7 @@ function emitGainPointEntries(span, budget, destination, arena, counts) {
     step,
     -budget.bitCount
   )
-  if (endEntry !== ANALYSIS_GAIN_DETECTION_NO_ENTRY) {
+  if (endEntry !== GAIN_DETECTION_NO_ENTRY) {
     linkGainPointPair(
       arena,
       startEntry,
@@ -673,7 +665,7 @@ function placeGainPoint(
  */
 function sentinelNextByIndex(sentinels, sentinel) {
   const offset = sentinels[sentinel].nextByIndexOffset
-  return offset === 0 ? ANALYSIS_GAIN_DETECTION_NO_ENTRY : offset - 1
+  return offset === 0 ? GAIN_DETECTION_NO_ENTRY : offset - 1
 }
 
 /**
@@ -685,7 +677,7 @@ function sentinelNextByIndex(sentinels, sentinel) {
  */
 function setSentinelNextByIndex(sentinels, sentinel, target) {
   sentinels[sentinel].nextByIndexOffset =
-    target === ANALYSIS_GAIN_DETECTION_NO_ENTRY ? 0 : target + 1
+    target === GAIN_DETECTION_NO_ENTRY ? 0 : target + 1
 }
 
 /**
@@ -697,7 +689,7 @@ function setSentinelNextByIndex(sentinels, sentinel, target) {
  */
 function sentinelNextActive(sentinels, sentinel) {
   const offset = sentinels[sentinel].nextActiveOffset
-  return offset === 0 ? ANALYSIS_GAIN_DETECTION_NO_ENTRY : offset - 1
+  return offset === 0 ? GAIN_DETECTION_NO_ENTRY : offset - 1
 }
 
 /**
@@ -709,7 +701,7 @@ function sentinelNextActive(sentinels, sentinel) {
  */
 function setSentinelNextActive(sentinels, sentinel, target) {
   sentinels[sentinel].nextActiveOffset =
-    target === ANALYSIS_GAIN_DETECTION_NO_ENTRY ? 0 : target + 1
+    target === GAIN_DETECTION_NO_ENTRY ? 0 : target + 1
 }
 
 /**
@@ -721,7 +713,7 @@ function setSentinelNextActive(sentinels, sentinel, target) {
  * @returns {number}
  */
 function buildActiveList(arena, generation, count) {
-  let activeHead = ANALYSIS_GAIN_DETECTION_NO_ENTRY
+  let activeHead = GAIN_DETECTION_NO_ENTRY
   for (let index = 0; index < count; index++) {
     const entry = generationSlot(generation, index)
     arena.setNextActive(entry, activeHead)
@@ -742,11 +734,11 @@ function buildActiveList(arena, generation, count) {
  */
 function insertByIndex(arena, sentinels, sentinel, tail, entry) {
   let previousIsSentinel = true
-  let previous = ANALYSIS_GAIN_DETECTION_NO_ENTRY
+  let previous = GAIN_DETECTION_NO_ENTRY
   let next = sentinelNextByIndex(sentinels, sentinel)
   const indexKey = arena.entries[entry].index
   if (
-    next !== ANALYSIS_GAIN_DETECTION_NO_ENTRY &&
+    next !== GAIN_DETECTION_NO_ENTRY &&
     indexKey < arena.entries[next].index
   ) {
     for (;;) {
@@ -754,7 +746,7 @@ function insertByIndex(arena, sentinels, sentinel, tail, entry) {
       previous = next
       next = arena.nextByIndex(previous)
       if (
-        next === ANALYSIS_GAIN_DETECTION_NO_ENTRY ||
+        next === GAIN_DETECTION_NO_ENTRY ||
         indexKey >= arena.entries[next].index
       )
         break
@@ -762,7 +754,7 @@ function insertByIndex(arena, sentinels, sentinel, tail, entry) {
   }
   if (arena.entries[entry].delta < 0) {
     while (
-      next !== ANALYSIS_GAIN_DETECTION_NO_ENTRY &&
+      next !== GAIN_DETECTION_NO_ENTRY &&
       indexKey === arena.entries[next].index &&
       arena.entries[entry].pointCount >>> 0 <
         arena.entries[next].pointCount >>> 0
@@ -773,7 +765,7 @@ function insertByIndex(arena, sentinels, sentinel, tail, entry) {
     }
   } else {
     while (
-      next !== ANALYSIS_GAIN_DETECTION_NO_ENTRY &&
+      next !== GAIN_DETECTION_NO_ENTRY &&
       indexKey === arena.entries[next].index &&
       arena.entries[next].pointCount >>> 0 <
         arena.entries[entry].pointCount >>> 0
@@ -786,10 +778,9 @@ function insertByIndex(arena, sentinels, sentinel, tail, entry) {
   arena.setNextByIndex(entry, next)
   arena.setPreviousByIndex(
     entry,
-    previousIsSentinel ? ANALYSIS_GAIN_DETECTION_NO_ENTRY : previous
+    previousIsSentinel ? GAIN_DETECTION_NO_ENTRY : previous
   )
-  if (next !== ANALYSIS_GAIN_DETECTION_NO_ENTRY)
-    arena.setPreviousByIndex(next, entry)
+  if (next !== GAIN_DETECTION_NO_ENTRY) arena.setPreviousByIndex(next, entry)
   else tail = entry
   if (previousIsSentinel) setSentinelNextByIndex(sentinels, sentinel, entry)
   else arena.setNextByIndex(previous, entry)
@@ -807,7 +798,7 @@ function insertByIndex(arena, sentinels, sentinel, tail, entry) {
  * @returns {number}
  */
 function buildByIndexList(arena, sentinels, sentinel, generation, count) {
-  let tail = ANALYSIS_GAIN_DETECTION_NO_ENTRY
+  let tail = GAIN_DETECTION_NO_ENTRY
   for (let index = 0; index < count; index++) {
     const entry = generationSlot(generation, index)
     if (arena.entries[entry].disabled !== 0) continue
@@ -824,11 +815,11 @@ function buildByIndexList(arena, sentinels, sentinel, generation, count) {
  * @returns {number}
  */
 function duplicateKeyCountReverse(arena, tail) {
-  if (tail === ANALYSIS_GAIN_DETECTION_NO_ENTRY) return 0
+  if (tail === GAIN_DETECTION_NO_ENTRY) return 0
   let count = 0
   let previous = tail
   let entry = arena.previousByIndex(tail)
-  while (entry !== ANALYSIS_GAIN_DETECTION_NO_ENTRY) {
+  while (entry !== GAIN_DETECTION_NO_ENTRY) {
     if (arena.entries[entry].index === arena.entries[previous].index) count++
     previous = entry
     entry = arena.previousByIndex(entry)
@@ -847,7 +838,7 @@ function duplicateKeyCountReverse(arena, tail) {
 function fillDeltaSumsReverse(arena, tail, sums) {
   sums.fill(0)
   let entry = tail
-  while (entry !== ANALYSIS_GAIN_DETECTION_NO_ENTRY) {
+  while (entry !== GAIN_DETECTION_NO_ENTRY) {
     const key = arena.entries[entry].index
     if (key >>> 0 < GAIN_WINDOW_BLOCKS) {
       sums[key] += arena.entries[entry].delta
@@ -869,7 +860,7 @@ function fillDeltaSumsReverse(arena, tail, sums) {
 function collectDeltaEvents(arena, head, locations, deltas) {
   let count = 0
   let entry = head
-  while (entry !== ANALYSIS_GAIN_DETECTION_NO_ENTRY) {
+  while (entry !== GAIN_DETECTION_NO_ENTRY) {
     if (count >= locations.length) {
       throw new Error('ATRAC3plus gain by-index chain exceeds its arena')
     }
@@ -894,7 +885,7 @@ function distinctIndexBy(arena, entry, direction) {
   let adjacent =
     direction > 0 ? arena.nextByIndex(entry) : arena.previousByIndex(entry)
   while (
-    adjacent !== ANALYSIS_GAIN_DETECTION_NO_ENTRY &&
+    adjacent !== GAIN_DETECTION_NO_ENTRY &&
     arena.entries[adjacent].index === index
   ) {
     adjacent =
@@ -955,7 +946,7 @@ function considerMergeCandidate(
   baseline,
   frontier
 ) {
-  if (target === ANALYSIS_GAIN_DETECTION_NO_ENTRY) return
+  if (target === GAIN_DETECTION_NO_ENTRY) return
   const targetDelta = arena.entries[target].delta
   if (direction > 0 ? targetDelta <= 0 : targetDelta >= 0) return
   let higher = source
@@ -998,7 +989,7 @@ function mergeCandidatesForEntry(arena, entry, baseline, deltaSums, frontier) {
     entry,
     distinctIndexBy(arena, entry, 1),
     direction,
-    ANALYSIS_GAIN_DETECTION_NO_ENTRY,
+    GAIN_DETECTION_NO_ENTRY,
     deltaSums,
     baseline,
     frontier
@@ -1008,14 +999,14 @@ function mergeCandidatesForEntry(arena, entry, baseline, deltaSums, frontier) {
     entry,
     distinctIndexBy(arena, entry, -1),
     direction,
-    ANALYSIS_GAIN_DETECTION_NO_ENTRY,
+    GAIN_DETECTION_NO_ENTRY,
     deltaSums,
     baseline,
     frontier
   )
   const anchor = arena.entries[entry]
   if (anchor.hasLink !== 0 && anchor.linkGroupDelta === 0) {
-    const linked = ANALYSIS_GAIN_DETECTION_GROUP_ENTRIES + anchor.linkIndex
+    const linked = GAIN_DETECTION_GROUP_ENTRIES + anchor.linkIndex
     const linkedDirection = -direction
     considerMergeCandidate(
       arena,
@@ -1051,9 +1042,9 @@ function mergeCandidatesForEntry(arena, entry, baseline, deltaSums, frontier) {
 function linkedPartner(arena, entry) {
   const point = arena.entries[entry]
   return point.hasLink !== 0
-    ? (1 + point.linkGroupDelta) * ANALYSIS_GAIN_DETECTION_GROUP_ENTRIES +
+    ? (1 + point.linkGroupDelta) * GAIN_DETECTION_GROUP_ENTRIES +
         point.linkIndex
-    : ANALYSIS_GAIN_DETECTION_NO_ENTRY
+    : GAIN_DETECTION_NO_ENTRY
 }
 
 /**
@@ -1166,16 +1157,16 @@ function selectMergeCandidate(arena, frontier, scratch, amplitudes, output) {
  */
 function selectProbeRange(arena, probes, start, end, scratch, amplitudes) {
   let legalCount = 0
-  let firstLegal = ANALYSIS_GAIN_DETECTION_NO_ENTRY
+  let firstLegal = GAIN_DETECTION_NO_ENTRY
   for (let index = start; index < end; index++) {
     if (probes.hasCandidate[index]) {
-      if (firstLegal === ANALYSIS_GAIN_DETECTION_NO_ENTRY) firstLegal = index
+      if (firstLegal === GAIN_DETECTION_NO_ENTRY) firstLegal = index
       legalCount++
     }
   }
   if (legalCount <= 1) return firstLegal
   prepareReductionReference(scratch, amplitudes)
-  let selected = ANALYSIS_GAIN_DETECTION_NO_ENTRY
+  let selected = GAIN_DETECTION_NO_ENTRY
   let lowest = Number.POSITIVE_INFINITY
   for (let index = start; index < end; index++) {
     if (!probes.hasCandidate[index]) continue
@@ -1187,7 +1178,7 @@ function selectProbeRange(arena, probes, start, end, scratch, amplitudes) {
       scratch.envelope
     )
     if (!Number.isFinite(score)) score = Number.POSITIVE_INFINITY
-    if (selected === ANALYSIS_GAIN_DETECTION_NO_ENTRY || score < lowest) {
+    if (selected === GAIN_DETECTION_NO_ENTRY || score < lowest) {
       lowest = score
       selected = index
     }
@@ -1220,8 +1211,8 @@ function selectReductionAction(
   /** @type {GainReductionCandidate} */
   const selectedCandidate = { cost: 0, first: 0, second: 0 }
   while (
-    entry !== ANALYSIS_GAIN_DETECTION_NO_ENTRY &&
-    probes.length < ANALYSIS_GAIN_DETECTION_GROUP_ENTRIES
+    entry !== GAIN_DETECTION_NO_ENTRY &&
+    probes.length < GAIN_DETECTION_GROUP_ENTRIES
   ) {
     let recentPartner = false
     for (let index = 0; index < probes.length; index++) {
@@ -1260,7 +1251,7 @@ function selectReductionAction(
     }
     entry = arena.nextActive(entry)
   }
-  if (entry !== ANALYSIS_GAIN_DETECTION_NO_ENTRY) {
+  if (entry !== GAIN_DETECTION_NO_ENTRY) {
     throw new Error('ATRAC3plus reduction frontier exceeded arena capacity')
   }
   const localEnd = Math.min(probes.length, 4)
@@ -1272,7 +1263,7 @@ function selectReductionAction(
     scratch,
     amplitudes
   )
-  if (selected === ANALYSIS_GAIN_DETECTION_NO_ENTRY) {
+  if (selected === GAIN_DETECTION_NO_ENTRY) {
     selected = selectProbeRange(
       arena,
       probes,
@@ -1283,7 +1274,7 @@ function selectReductionAction(
     )
   }
   const action = scratch.action
-  if (selected === ANALYSIS_GAIN_DETECTION_NO_ENTRY) {
+  if (selected === GAIN_DETECTION_NO_ENTRY) {
     action.merge = false
     action.entry = activeHead
   } else {
@@ -1308,7 +1299,7 @@ function duplicateIndexRun(arena, entry) {
   let tail = entry
   let next = arena.nextByIndex(entry)
   while (
-    next !== ANALYSIS_GAIN_DETECTION_NO_ENTRY &&
+    next !== GAIN_DETECTION_NO_ENTRY &&
     arena.entries[next].index === key
   ) {
     count++
@@ -1317,7 +1308,7 @@ function duplicateIndexRun(arena, entry) {
   }
   let previous = arena.previousByIndex(entry)
   while (
-    previous !== ANALYSIS_GAIN_DETECTION_NO_ENTRY &&
+    previous !== GAIN_DETECTION_NO_ENTRY &&
     arena.entries[previous].index === key
   ) {
     count++
@@ -1337,14 +1328,14 @@ function duplicateIndexRun(arena, entry) {
  */
 function unlinkActiveEntry(arena, sentinels, activeHead, entry) {
   let previousIsSentinel = true
-  let previous = ANALYSIS_GAIN_DETECTION_NO_ENTRY
+  let previous = GAIN_DETECTION_NO_ENTRY
   let current = activeHead
-  while (current !== ANALYSIS_GAIN_DETECTION_NO_ENTRY && current !== entry) {
+  while (current !== GAIN_DETECTION_NO_ENTRY && current !== entry) {
     previousIsSentinel = false
     previous = current
     current = arena.nextActive(current)
   }
-  if (current === ANALYSIS_GAIN_DETECTION_NO_ENTRY) return null
+  if (current === GAIN_DETECTION_NO_ENTRY) return null
   const next = arena.nextActive(entry)
   if (previousIsSentinel) setSentinelNextActive(sentinels, 1, next)
   else arena.setNextActive(previous, next)
@@ -1361,13 +1352,13 @@ function unlinkActiveEntry(arena, sentinels, activeHead, entry) {
  */
 function reinsertActiveForward(arena, sentinels, entry, removal) {
   if (
-    removal.next !== ANALYSIS_GAIN_DETECTION_NO_ENTRY &&
+    removal.next !== GAIN_DETECTION_NO_ENTRY &&
     arena.entries[entry].step >>> 0 > arena.entries[removal.next].step >>> 0
   ) {
     let insertAfter = removal.next
     let insertBefore = arena.nextActive(removal.next)
     while (
-      insertBefore !== ANALYSIS_GAIN_DETECTION_NO_ENTRY &&
+      insertBefore !== GAIN_DETECTION_NO_ENTRY &&
       arena.entries[insertBefore].step >>> 0 < arena.entries[entry].step >>> 0
     ) {
       insertAfter = insertBefore
@@ -1395,10 +1386,10 @@ function reinsertActiveForward(arena, sentinels, entry, removal) {
  */
 function reinsertActiveFromStableHead(arena, sentinels, activeHead, entry) {
   let previousIsSentinel = true
-  let previous = ANALYSIS_GAIN_DETECTION_NO_ENTRY
+  let previous = GAIN_DETECTION_NO_ENTRY
   let next = activeHead
   while (
-    next !== ANALYSIS_GAIN_DETECTION_NO_ENTRY &&
+    next !== GAIN_DETECTION_NO_ENTRY &&
     arena.entries[next].step >>> 0 < arena.entries[entry].step >>> 0
   ) {
     previousIsSentinel = false
@@ -1445,7 +1436,7 @@ function applyMergeCandidate(
     const removal = unlinkActiveEntry(arena, sentinels, activeHead, entry)
     if (removal) reinsertActiveForward(arena, sentinels, entry, removal)
     entry = arena.previousByIndex(entry)
-    if (entry === ANALYSIS_GAIN_DETECTION_NO_ENTRY) break
+    if (entry === GAIN_DETECTION_NO_ENTRY) break
   }
   entry = runB.tail
   for (let count = 0; count < runB.count; count++) {
@@ -1455,9 +1446,9 @@ function applyMergeCandidate(
       reinsertActiveFromStableHead(arena, sentinels, activeHead, entry)
     }
     entry = arena.previousByIndex(entry)
-    if (entry === ANALYSIS_GAIN_DETECTION_NO_ENTRY) break
+    if (entry === GAIN_DETECTION_NO_ENTRY) break
   }
-  duplicateCounts[ANALYSIS_GAIN_DETECTION_CURRENT]++
+  duplicateCounts[GAIN_DETECTION_CURRENT]++
 }
 
 /**
@@ -1481,7 +1472,7 @@ function disableReductionEntry(
     const index = point.linkIndex >>> 0
     const generation = point.linkGroupDelta + 1
     if (
-      index < ANALYSIS_GAIN_DETECTION_GROUP_ENTRIES &&
+      index < GAIN_DETECTION_GROUP_ENTRIES &&
       generation >= 0 &&
       generation < 3
     ) {
@@ -1489,13 +1480,11 @@ function disableReductionEntry(
     }
   }
   point.disabled = 1
-  disabledCounts[ANALYSIS_GAIN_DETECTION_CURRENT]++
+  disabledCounts[GAIN_DETECTION_CURRENT]++
   const previous = arena.previousByIndex(entry)
   const next = arena.nextByIndex(entry)
-  if (next !== ANALYSIS_GAIN_DETECTION_NO_ENTRY)
-    arena.setPreviousByIndex(next, previous)
-  if (previous !== ANALYSIS_GAIN_DETECTION_NO_ENTRY)
-    arena.setNextByIndex(previous, next)
+  if (next !== GAIN_DETECTION_NO_ENTRY) arena.setPreviousByIndex(next, previous)
+  if (previous !== GAIN_DETECTION_NO_ENTRY) arena.setNextByIndex(previous, next)
   else setSentinelNextByIndex(sentinels, 1, next)
   unlinkActiveEntry(arena, sentinels, activeHead, entry)
 }
@@ -1525,10 +1514,10 @@ function reduceGainPoints(
   scratch.idealDeltaSums.set(scratch.deltaSums)
   scratch.referencePrepared = false
   while (
-    activeHead !== ANALYSIS_GAIN_DETECTION_NO_ENTRY &&
-    pointCounts[ANALYSIS_GAIN_DETECTION_CURRENT] -
-      duplicateCounts[ANALYSIS_GAIN_DETECTION_CURRENT] -
-      disabledCounts[ANALYSIS_GAIN_DETECTION_CURRENT] >
+    activeHead !== GAIN_DETECTION_NO_ENTRY &&
+    pointCounts[GAIN_DETECTION_CURRENT] -
+      duplicateCounts[GAIN_DETECTION_CURRENT] -
+      disabledCounts[GAIN_DETECTION_CURRENT] >
       7
   ) {
     const action = selectReductionAction(
@@ -1577,7 +1566,7 @@ function detectGainBand(persisted, analysis, spanShift, scratch, record) {
     analysis,
     scratch.absoluteLevels,
     measurementScratch.peakResult,
-    ANALYSIS_GAIN_DETECTION_GAIN_PREFIX_SAMPLES
+    GAIN_DETECTION_PREFIX_SAMPLES
   )
   const activeBlocks = measurement.activity | 0
 
@@ -1696,32 +1685,30 @@ function detectGainBand(persisted, analysis, spanShift, scratch, record) {
   for (const sentinel of scratch.sentinels) sentinel.reset()
   const activeHead = buildActiveList(
     arena,
-    ANALYSIS_GAIN_DETECTION_CURRENT,
-    state.pointCounts[ANALYSIS_GAIN_DETECTION_CURRENT]
+    GAIN_DETECTION_CURRENT,
+    state.pointCounts[GAIN_DETECTION_CURRENT]
   )
   buildByIndexList(
     arena,
     scratch.sentinels,
-    ANALYSIS_GAIN_DETECTION_PREVIOUS,
-    ANALYSIS_GAIN_DETECTION_PREVIOUS,
-    state.pointCounts[ANALYSIS_GAIN_DETECTION_PREVIOUS]
+    GAIN_DETECTION_PREVIOUS,
+    GAIN_DETECTION_PREVIOUS,
+    state.pointCounts[GAIN_DETECTION_PREVIOUS]
   )
   const currentTail = buildByIndexList(
     arena,
     scratch.sentinels,
-    ANALYSIS_GAIN_DETECTION_CURRENT,
-    ANALYSIS_GAIN_DETECTION_CURRENT,
-    state.pointCounts[ANALYSIS_GAIN_DETECTION_CURRENT]
+    GAIN_DETECTION_CURRENT,
+    GAIN_DETECTION_CURRENT,
+    state.pointCounts[GAIN_DETECTION_CURRENT]
   )
-  state.duplicateCounts[ANALYSIS_GAIN_DETECTION_CURRENT] =
-    duplicateKeyCountReverse(arena, currentTail)
+  state.duplicateCounts[GAIN_DETECTION_CURRENT] = duplicateKeyCountReverse(
+    arena,
+    currentTail
+  )
   fillDeltaSumsReverse(arena, currentTail, scratch.deltaSums)
-  state.disabledCounts[ANALYSIS_GAIN_DETECTION_NEXT] = 0
-  setSentinelNextActive(
-    scratch.sentinels,
-    ANALYSIS_GAIN_DETECTION_CURRENT,
-    activeHead
-  )
+  state.disabledCounts[GAIN_DETECTION_NEXT] = 0
+  setSentinelNextActive(scratch.sentinels, GAIN_DETECTION_CURRENT, activeHead)
   reduceGainPoints(
     arena,
     scratch.sentinels,
@@ -1735,7 +1722,7 @@ function detectGainBand(persisted, analysis, spanShift, scratch, record) {
 
   const eventCount = collectDeltaEvents(
     arena,
-    sentinelNextByIndex(scratch.sentinels, ANALYSIS_GAIN_DETECTION_PREVIOUS),
+    sentinelNextByIndex(scratch.sentinels, GAIN_DETECTION_PREVIOUS),
     scratch.eventLocations,
     scratch.eventDeltas
   )
@@ -1823,7 +1810,7 @@ export function detectGainRecordsRaw(
     analysisStates.length < channelCount ||
     !Number.isInteger(request?.bandCount) ||
     request.bandCount < 0 ||
-    request.bandCount > ANALYSIS_GAIN_DETECTION_GAIN_BANDS ||
+    request.bandCount > GAIN_DETECTION_BANDS ||
     !(scratch?.arena instanceof GainPointWorkArena)
   ) {
     throw new RangeError('ATRAC3plus raw gain detector geometry is invalid')
@@ -1831,12 +1818,8 @@ export function detectGainRecordsRaw(
 
   scratch.arena.reset()
   scratch.plan.channelCount = channelCount
-  for (
-    let channel = 0;
-    channel < ANALYSIS_GAIN_DETECTION_GAIN_MAX_CHANNELS;
-    channel++
-  ) {
-    for (let band = 0; band < ANALYSIS_GAIN_DETECTION_GAIN_BANDS; band++) {
+  for (let channel = 0; channel < GAIN_DETECTION_MAX_CHANNELS; channel++) {
+    for (let band = 0; band < GAIN_DETECTION_BANDS; band++) {
       scratch.records[channel][band].clear()
     }
   }

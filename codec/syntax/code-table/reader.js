@@ -8,13 +8,13 @@ import {
 import { ChannelSyntaxState, SharedState } from '../../state/shared.js'
 import { BitReader } from '../bitstream.js'
 import {
-  MODE_DIFF,
-  MODE_DIRECT,
-  MODE_FIXED,
-  MODE_PAIR,
-  TYPE_NONE,
-  TYPE_ONE_BIT,
-  TYPE_VALUE,
+  CODE_TABLE_MODE_DIFF,
+  CODE_TABLE_MODE_DIRECT,
+  CODE_TABLE_MODE_FIXED,
+  CODE_TABLE_MODE_PAIR,
+  CODE_TABLE_TYPE_NONE,
+  CODE_TABLE_TYPE_ONE_BIT,
+  CODE_TABLE_TYPE_VALUE,
 } from '../../core/constants.js'
 
 /**
@@ -67,9 +67,10 @@ function validateRequest(channels, shared, reader) {
  * @returns {number}
  */
 function bandType(channel, primary, band) {
-  if (channel.wordLengths[band] > 0) return TYPE_VALUE
-  if (primary !== null && primary.wordLengths[band] > 0) return TYPE_ONE_BIT
-  return TYPE_NONE
+  if (channel.wordLengths[band] > 0) return CODE_TABLE_TYPE_VALUE
+  if (primary !== null && primary.wordLengths[band] > 0)
+    return CODE_TABLE_TYPE_ONE_BIT
+  return CODE_TABLE_TYPE_NONE
 }
 
 /**
@@ -116,20 +117,20 @@ function applyMaskedDelta(symbol, reference, codebook) {
 function decodeChannel(channel, primary, mode, maximum, fixIndex, reader) {
   const values = channel.codeTables
   values.fill(0)
-  if (mode === MODE_PAIR && primary === null) return
+  if (mode === CODE_TABLE_MODE_PAIR && primary === null) return
   const count = readCount(maximum, reader)
   const tables = CODE_TABLE_CODEBOOKS[fixIndex]
   let previous = 0
   for (let band = 0; band < count; band++) {
     const type = bandType(channel, primary, band)
-    if (type === TYPE_ONE_BIT) {
+    if (type === CODE_TABLE_TYPE_ONE_BIT) {
       values[band] = reader.read(1)
-    } else if (type === TYPE_VALUE) {
-      if (mode === MODE_FIXED) {
+    } else if (type === CODE_TABLE_TYPE_VALUE) {
+      if (mode === CODE_TABLE_MODE_FIXED) {
         values[band] = reader.read(CODE_TABLE_FIXED_WIDTHS[fixIndex])
-      } else if (mode === MODE_DIRECT) {
+      } else if (mode === CODE_TABLE_MODE_DIRECT) {
         values[band] = readCanonicalSymbol(tables.direct, reader)
-      } else if (mode === MODE_DIFF) {
+      } else if (mode === CODE_TABLE_MODE_DIFF) {
         if (band === 0) {
           values[band] = readCanonicalSymbol(tables.direct, reader)
           previous = values[band]

@@ -104,8 +104,6 @@ export const FRAME_PACK_SCRATCH_SLACK_BYTES = 2048
 export const WAVE_FORMAT_TAG = 0xfffe
 /** ATRACX extension version emitted by reference. */
 export const WAVE_FORMAT_VERSION = 1
-/** ATRACX subtype GUID in canonical textual form. */
-export const WAVE_SUBTYPE_GUID = 'e923aabf-cb58-4471-a119-fffa01e4ce62'
 
 /** Maintained sample-rate index used by the packed codec configuration. */
 export const SAMPLE_RATE_INDEX = Object.freeze({
@@ -146,28 +144,28 @@ export const ANALYSIS_GAIN_ADJUSTMENT_GAIN_MAX_CHANNELS = 2
 export const ANALYSIS_GAIN_ADJUSTMENT_GAIN_WINDOW_SAMPLES = 256
 
 /** Analysis gain detection current. */
-export const ANALYSIS_GAIN_DETECTION_CURRENT = 1
+export const GAIN_DETECTION_CURRENT = 1
 
 /** Analysis gain detection gain bands. */
-export const ANALYSIS_GAIN_DETECTION_GAIN_BANDS = 16
+export const GAIN_DETECTION_BANDS = 16
 
 /** Analysis gain detection gain max channels. */
-export const ANALYSIS_GAIN_DETECTION_GAIN_MAX_CHANNELS = 2
+export const GAIN_DETECTION_MAX_CHANNELS = 2
 
 /** Analysis gain detection gain prefix samples. */
-export const ANALYSIS_GAIN_DETECTION_GAIN_PREFIX_SAMPLES = 12
+export const GAIN_DETECTION_PREFIX_SAMPLES = 12
 
 /** Analysis gain detection group entries. */
-export const ANALYSIS_GAIN_DETECTION_GROUP_ENTRIES = 64
+export const GAIN_DETECTION_GROUP_ENTRIES = 64
 
 /** Analysis gain detection next. */
-export const ANALYSIS_GAIN_DETECTION_NEXT = 2
+export const GAIN_DETECTION_NEXT = 2
 
 /** Analysis gain detection no entry. */
-export const ANALYSIS_GAIN_DETECTION_NO_ENTRY = -1
+export const GAIN_DETECTION_NO_ENTRY = -1
 
 /** Analysis gain detection previous. */
-export const ANALYSIS_GAIN_DETECTION_PREVIOUS = 0
+export const GAIN_DETECTION_PREVIOUS = 0
 
 /** Analysis gain overflow normalize tail level. */
 export const ANALYSIS_GAIN_OVERFLOW_NORMALIZE_TAIL_LEVEL = 6
@@ -187,9 +185,6 @@ export const ANALYSIS_TONE_ANALYSIS_BANDS = 16
 /** Analysis tone analysis frame samples. */
 export const ANALYSIS_TONE_ANALYSIS_FRAME_SAMPLES = 256
 
-/** Analysis tone analysis subband samples. */
-export const ANALYSIS_TONE_ANALYSIS_SUBBAND_SAMPLES = 128
-
 /** Analysis tone detection bands. */
 export const ANALYSIS_TONE_DETECTION_BANDS = 16
 
@@ -198,9 +193,6 @@ export const ANALYSIS_TONE_DETECTION_FRAME_SAMPLES = 256
 
 /** Anti phase ratio. */
 export const ANTI_PHASE_RATIO = Math.fround(1 - 1 / 32768)
-
-/** Arena generations. */
-export const ARENA_GENERATIONS = 3
 
 /** Band stride. */
 export const BAND_STRIDE = ANALYSIS_SLOTS * SUBBAND_SAMPLES
@@ -377,9 +369,6 @@ export const GAIN_OVERFLOW_STATE_CAPACITY = 32768
 /** Gain point count maximum. */
 export const GAIN_POINT_COUNT_MAXIMUM = 7
 
-/** Gain point group entries. */
-export const GAIN_POINT_GROUP_ENTRIES = 64
-
 /** Gain point groups. */
 export const GAIN_POINT_GROUPS = 2
 
@@ -429,37 +418,25 @@ export const INITIAL_LEVEL = 6
 export const INTENSITY_HISTORY_SLOTS = 5
 
 /** I/O scale-factor decoder group first bias. */
-export const IO_SCALE_FACTOR_DECODER_GROUP_FIRST_BIAS = 8
+export const SCALE_FACTOR_GROUP_FIRST_BIAS = 8
 
 /** I/O scale-factor decoder group mask. */
-export const IO_SCALE_FACTOR_DECODER_GROUP_MASK = 0x0f
+export const SCALE_FACTOR_GROUP_MASK = 0x0f
 
 /** I/O scale-factor decoder mask. */
 export const IO_SCALE_FACTOR_DECODER_MASK = 0x3f
 
 /** I/O scale-factor decoder shape bias. */
-export const IO_SCALE_FACTOR_DECODER_SHAPE_BIAS = 7
+export const SCALE_FACTOR_SHAPE_BIAS = 7
 
 /** I/O scale-factor decoder shape codebook stride. */
-export const IO_SCALE_FACTOR_DECODER_SHAPE_CODEBOOK_STRIDE = 9
+export const SCALE_FACTOR_SHAPE_CODEBOOK_STRIDE = 9
 
 /** I/O scale-factor syntax codebook header bits. */
 export const IO_SCALE_FACTOR_SYNTAX_CODEBOOK_HEADER_BITS = 2
 
-/** I/O scale-factor syntax group first bias. */
-export const IO_SCALE_FACTOR_SYNTAX_GROUP_FIRST_BIAS = 8
-
-/** I/O scale-factor syntax group mask. */
-export const IO_SCALE_FACTOR_SYNTAX_GROUP_MASK = 0x0f
-
 /** I/O scale-factor syntax scale-factor raw bits. */
 export const IO_SCALE_FACTOR_SYNTAX_SCALE_FACTOR_RAW_BITS = 6
-
-/** I/O scale-factor syntax shape bias. */
-export const IO_SCALE_FACTOR_SYNTAX_SHAPE_BIAS = 7
-
-/** I/O scale-factor syntax shape codebook stride. */
-export const IO_SCALE_FACTOR_SYNTAX_SHAPE_CODEBOOK_STRIDE = 9
 
 /** I/O tone syntax scale-factor raw bits. */
 export const IO_TONE_SYNTAX_SCALE_FACTOR_RAW_BITS = 6
@@ -468,19 +445,13 @@ export const IO_TONE_SYNTAX_SCALE_FACTOR_RAW_BITS = 6
 export const IO_WORD_LENGTH_DECODER_MASK = 7
 
 /** I/O word-length decoder shape base stride. */
-export const IO_WORD_LENGTH_DECODER_SHAPE_BASE_STRIDE = 144
+export const WORD_LENGTH_SHAPE_BASE_STRIDE = 144
 
 /** I/O word-length decoder shape shift stride. */
-export const IO_WORD_LENGTH_DECODER_SHAPE_SHIFT_STRIDE = 9
+export const WORD_LENGTH_SHAPE_SHIFT_STRIDE = 9
 
 /** I/O word-length syntax codebook header bits. */
 export const IO_WORD_LENGTH_SYNTAX_CODEBOOK_HEADER_BITS = 2
-
-/** I/O word-length syntax shape base stride. */
-export const IO_WORD_LENGTH_SYNTAX_SHAPE_BASE_STRIDE = 144
-
-/** I/O word-length syntax shape shift stride. */
-export const IO_WORD_LENGTH_SYNTAX_SHAPE_SHIFT_STRIDE = 9
 
 /** Joint mix scale. */
 export const JOINT_MIX_SCALE = Math.fround(0.5)
@@ -511,18 +482,6 @@ export const MIX_CURVE_STEEPNESS = 10
 
 /** Mix slot. */
 export const MIX_SLOT = 7
-
-/** Mode diff. */
-export const MODE_DIFF = 2
-
-/** Mode direct. */
-export const MODE_DIRECT = 1
-
-/** Mode fixed. */
-export const MODE_FIXED = 0
-
-/** Mode pair. */
-export const MODE_PAIR = 3
 
 /** Mode 1 raw header bits. */
 export const MODE1_RAW_HEADER_BITS = 16
@@ -560,9 +519,6 @@ export const NORMALIZATION_CLAMP_HIGH = Math.fround(1.1220093)
 /** Normalization clamp low. */
 export const NORMALIZATION_CLAMP_LOW = Math.fround(-1.1220093)
 
-/** Offset count. */
-export const OFFSET_COUNT = 16
-
 /** Offset scale. */
 export const OFFSET_SCALE = 128
 
@@ -594,8 +550,6 @@ export const QMF_ANALYSIS_START_SAMPLE = 16
 export const QMF_ANALYSIS_STEP_SAMPLES = QMF_BANDS
 /** Input samples consumed by one QMF analysis step. */
 export const QMF_ANALYSIS_WINDOW_SAMPLES = ANALYSIS_TAIL_SAMPLES
-/** Scale applied after dense QMF analysis modulation. */
-export const QMF_ANALYSIS_MODULATION_SCALE = 0.25
 /** Filter products accumulated into each QMF analysis component. */
 export const QMF_ANALYSIS_TERMS = 24
 /** Circular delay rows retained by QMF synthesis. */
@@ -665,32 +619,8 @@ export const SPECTRUM_CODE_TABLE_COUNT = 8
 /** Spectrum mode count. */
 export const SPECTRUM_MODE_COUNT = 7
 
-/** State gain analysis current. */
-export const STATE_GAIN_ANALYSIS_CURRENT = 1
-
-/** State gain analysis gain bands. */
-export const STATE_GAIN_ANALYSIS_GAIN_BANDS = 16
-
-/** State gain analysis gain max channels. */
-export const STATE_GAIN_ANALYSIS_GAIN_MAX_CHANNELS = 2
-
-/** State gain analysis gain prefix samples. */
-export const STATE_GAIN_ANALYSIS_GAIN_PREFIX_SAMPLES = 12
-
 /** State gain analysis gain window samples. */
-export const STATE_GAIN_ANALYSIS_GAIN_WINDOW_SAMPLES = 256
-
-/** State gain analysis group entries. */
-export const STATE_GAIN_ANALYSIS_GROUP_ENTRIES = 64
-
-/** State gain analysis next. */
-export const STATE_GAIN_ANALYSIS_NEXT = 2
-
-/** State gain analysis no entry. */
-export const STATE_GAIN_ANALYSIS_NO_ENTRY = -1
-
-/** State gain analysis previous. */
-export const STATE_GAIN_ANALYSIS_PREVIOUS = 0
+export const GAIN_DETECTION_WINDOW_SAMPLES = 256
 
 /** Stereo merge max change energy per bit. */
 export const STEREO_MERGE_MAX_CHANGE_ENERGY_PER_BIT = 1e-7
@@ -707,17 +637,8 @@ export const TAIL_MODE_ONES_OR_BITS = 2
 /** Tail mode run. */
 export const TAIL_MODE_RUN = 3
 
-/** Tail none. */
-export const TAIL_NONE = 0
-
-/** Tail ones or bits. */
-export const TAIL_ONES_OR_BITS = 2
-
-/** Tail run. */
-export const TAIL_RUN = 3
-
 /** Tail zero. */
-export const TAIL_ZERO = 1
+export const TAIL_MODE_ZERO = 1
 
 /** Target deferred. */
 export const TARGET_DEFERRED = 1
@@ -845,13 +766,7 @@ export const TRANSFORMS_SUBBAND_NOISE_SUBBAND_SAMPLES = 128
 export const TRANSFORMS_TONE_SAMPLES = 128
 
 /** Type none. */
-export const TYPE_NONE = 0
-
-/** Type one bit. */
-export const TYPE_ONE_BIT = 2
-
-/** Type value. */
-export const TYPE_VALUE = 1
+export const CODE_TABLE_TYPE_NONE = 0
 
 /** Complete-stream priming before source sample zero. */
 export const STREAM_PRIMING_SAMPLES = FRAME_SAMPLES + DELAY_SAMPLES * 2
@@ -903,8 +818,7 @@ export const ANALYSIS_RESIDUAL_OVERLAP_SAMPLES =
 export const ANALYSIS_SAMPLE_COUNT = ANALYSIS_BANDS * BAND_STRIDE
 
 /** Arena entries. */
-export const ARENA_ENTRIES =
-  ARENA_GENERATIONS * STATE_GAIN_ANALYSIS_GROUP_ENTRIES
+export const ARENA_ENTRIES = 3 * GAIN_DETECTION_GROUP_ENTRIES
 
 /** Code-table context stride. */
 export const CODE_TABLE_CONTEXT_STRIDE =
@@ -912,9 +826,9 @@ export const CODE_TABLE_CONTEXT_STRIDE =
 
 /** Complete signal samples. */
 export const COMPLETE_SIGNAL_SAMPLES =
-  STATE_GAIN_ANALYSIS_GAIN_MAX_CHANNELS *
-  STATE_GAIN_ANALYSIS_GAIN_BANDS *
-  STATE_GAIN_ANALYSIS_GAIN_WINDOW_SAMPLES
+  GAIN_DETECTION_MAX_CHANNELS *
+  GAIN_DETECTION_BANDS *
+  GAIN_DETECTION_WINDOW_SAMPLES
 
 /** Descriptors per context. */
 export const DESCRIPTORS_PER_CONTEXT =
@@ -922,7 +836,7 @@ export const DESCRIPTORS_PER_CONTEXT =
 
 /** Gain detection samples. */
 export const GAIN_DETECTION_SAMPLES =
-  STATE_GAIN_ANALYSIS_GAIN_PREFIX_SAMPLES + 128
+  GAIN_DETECTION_PREFIX_SAMPLES + SUBBAND_SAMPLES
 
 /** Gain event sample offset. */
 export const GAIN_EVENT_SAMPLE_OFFSET =
@@ -930,7 +844,7 @@ export const GAIN_EVENT_SAMPLE_OFFSET =
 
 /** Gain point entry count. */
 export const GAIN_POINT_ENTRY_COUNT =
-  GAIN_POINT_GROUPS * GAIN_POINT_GROUP_ENTRIES
+  GAIN_POINT_GROUPS * GAIN_DETECTION_GROUP_ENTRIES
 
 /** Offset max units. */
 export const OFFSET_MAX_UNITS = 5 * OFFSET_SCALE
@@ -939,7 +853,7 @@ export const OFFSET_MAX_UNITS = 5 * OFFSET_SCALE
 export const OFFSET_MIN_UNITS = -6 * OFFSET_SCALE
 
 /** Tone source sample. */
-export const TONE_SOURCE_SAMPLE = 4 * ANALYSIS_TONE_ANALYSIS_SUBBAND_SAMPLES
+export const TONE_SOURCE_SAMPLE = 4 * SUBBAND_SAMPLES
 
 /** Gain control epsilon. */
 export const GAIN_CONTROL_EPSILON = Math.fround(1e-8)

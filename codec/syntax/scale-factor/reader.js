@@ -13,11 +13,11 @@ import { ChannelSyntaxState } from '../../state/shared.js'
 import { ScaleFactorDecodeScratch } from '../../state/decoder/syntax.js'
 import { BitReader } from '../bitstream.js'
 import {
-  IO_SCALE_FACTOR_DECODER_GROUP_FIRST_BIAS,
-  IO_SCALE_FACTOR_DECODER_GROUP_MASK,
+  SCALE_FACTOR_GROUP_FIRST_BIAS,
+  SCALE_FACTOR_GROUP_MASK,
   IO_SCALE_FACTOR_DECODER_MASK,
-  IO_SCALE_FACTOR_DECODER_SHAPE_BIAS,
-  IO_SCALE_FACTOR_DECODER_SHAPE_CODEBOOK_STRIDE,
+  SCALE_FACTOR_SHAPE_BIAS,
+  SCALE_FACTOR_SHAPE_CODEBOOK_STRIDE,
 } from '../../core/constants.js'
 
 /**
@@ -90,7 +90,7 @@ function signedByte(value) {
  * @returns {number}
  */
 function signedGroupDelta(symbol) {
-  const value = symbol & IO_SCALE_FACTOR_DECODER_GROUP_MASK
+  const value = symbol & SCALE_FACTOR_GROUP_MASK
   return value & 8 ? value - 16 : value
 }
 
@@ -116,7 +116,7 @@ function shapeCodebookDelta(codebook, group) {
   if (group === 0) return 0
   return signedByte(
     SCALE_FACTOR_SHAPE_CODEBOOK[
-      codebook * IO_SCALE_FACTOR_DECODER_SHAPE_CODEBOOK_STRIDE + group - 1
+      codebook * SCALE_FACTOR_SHAPE_CODEBOOK_STRIDE + group - 1
     ]
   )
 }
@@ -193,7 +193,7 @@ function decodePrimaryRange(values, count, reader) {
   const codebook = reader.read(6)
   const lead = reader.read(5)
   const width = reader.read(2)
-  const base = reader.read(4) - IO_SCALE_FACTOR_DECODER_SHAPE_BIAS
+  const base = reader.read(4) - SCALE_FACTOR_SHAPE_BIAS
   initializeShape(values, count, baseValue, codebook)
   if (lead > count) {
     throw new ScaleFactorDecodeError('shape lead exceeds count', {
@@ -202,7 +202,7 @@ function decodePrimaryRange(values, count, reader) {
     })
   }
   for (let band = 0; band < lead; band++) {
-    values[band] += reader.read(4) - IO_SCALE_FACTOR_DECODER_SHAPE_BIAS
+    values[band] += reader.read(4) - SCALE_FACTOR_SHAPE_BIAS
   }
   for (let band = lead; band < count; band++) {
     values[band] += reader.read(width) + base
@@ -261,7 +261,7 @@ function decodePrimaryDelta(values, count, reader, scratch) {
   const deltas = scratch.deltas
   deltas.fill(0)
   deltas[0] =
-    (reader.read(4) - IO_SCALE_FACTOR_DECODER_GROUP_FIRST_BIAS) &
+    (reader.read(4) - SCALE_FACTOR_GROUP_FIRST_BIAS) &
     IO_SCALE_FACTOR_DECODER_MASK
   for (let band = 1; band < count; band++) {
     const symbol = readCanonicalSymbol(

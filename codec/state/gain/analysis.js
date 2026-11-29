@@ -6,17 +6,17 @@ import {
   GAIN_WINDOW_BLOCKS,
   ARENA_ENTRIES,
   COMPLETE_SIGNAL_SAMPLES,
-  STATE_GAIN_ANALYSIS_CURRENT,
+  GAIN_DETECTION_CURRENT,
   ENTRY_STRIDE,
-  STATE_GAIN_ANALYSIS_GAIN_BANDS,
+  GAIN_DETECTION_BANDS,
   GAIN_DETECTION_SAMPLES,
-  STATE_GAIN_ANALYSIS_GAIN_MAX_CHANNELS,
+  GAIN_DETECTION_MAX_CHANNELS,
   GAIN_OVERFLOW_STATE_CAPACITY,
-  STATE_GAIN_ANALYSIS_GAIN_WINDOW_SAMPLES,
-  STATE_GAIN_ANALYSIS_GROUP_ENTRIES,
-  STATE_GAIN_ANALYSIS_NEXT,
-  STATE_GAIN_ANALYSIS_NO_ENTRY,
-  STATE_GAIN_ANALYSIS_PREVIOUS,
+  GAIN_DETECTION_WINDOW_SAMPLES,
+  GAIN_DETECTION_GROUP_ENTRIES,
+  GAIN_DETECTION_NEXT,
+  GAIN_DETECTION_NO_ENTRY,
+  GAIN_DETECTION_PREVIOUS,
 } from '../../core/constants.js'
 import {
   GainEnvelopeScratch,
@@ -37,7 +37,7 @@ import { PERSISTED_POINT_FIELDS } from '../../core/tables.js'
  * @returns {number} Flat arena index for the requested generation and ordinal.
  */
 function generationSlot(generation, index) {
-  return generation * STATE_GAIN_ANALYSIS_GROUP_ENTRIES + index
+  return generation * GAIN_DETECTION_GROUP_ENTRIES + index
 }
 
 /**
@@ -115,7 +115,7 @@ export class GainPointWorkArena {
    */
   offsetToEntry(base, offset) {
     return offset === 0
-      ? STATE_GAIN_ANALYSIS_NO_ENTRY
+      ? GAIN_DETECTION_NO_ENTRY
       : base + Math.trunc(offset / ENTRY_STRIDE)
   }
 
@@ -127,7 +127,7 @@ export class GainPointWorkArena {
    * @returns {number}
    */
   entryToOffset(source, target) {
-    return target === STATE_GAIN_ANALYSIS_NO_ENTRY
+    return target === GAIN_DETECTION_NO_ENTRY
       ? 0
       : (target - source) * ENTRY_STRIDE
   }
@@ -202,16 +202,15 @@ export class GainPointWorkArena {
    */
   loadPersisted(persisted) {
     for (const [generation, persistedGroup] of [
-      [STATE_GAIN_ANALYSIS_PREVIOUS, 0],
-      [STATE_GAIN_ANALYSIS_CURRENT, 1],
+      [GAIN_DETECTION_PREVIOUS, 0],
+      [GAIN_DETECTION_CURRENT, 1],
     ]) {
       const count = Math.min(
         persisted.pointCounts[persistedGroup],
-        STATE_GAIN_ANALYSIS_GROUP_ENTRIES
+        GAIN_DETECTION_GROUP_ENTRIES
       )
       for (let index = 0; index < count; index++) {
-        const source =
-          persistedGroup * STATE_GAIN_ANALYSIS_GROUP_ENTRIES + index
+        const source = persistedGroup * GAIN_DETECTION_GROUP_ENTRIES + index
         const destination = this.entries[generationSlot(generation, index)]
         destination.reset()
         for (const [property, field] of PERSISTED_POINT_FIELDS) {
@@ -230,11 +229,10 @@ export class GainPointWorkArena {
    * @param {number} count
    */
   persistGeneration(persisted, persistedGroup, generation, count) {
-    const copied = Math.min(count, STATE_GAIN_ANALYSIS_GROUP_ENTRIES)
+    const copied = Math.min(count, GAIN_DETECTION_GROUP_ENTRIES)
     for (let index = 0; index < copied; index++) {
       const source = this.entries[generationSlot(generation, index)]
-      const destination =
-        persistedGroup * STATE_GAIN_ANALYSIS_GROUP_ENTRIES + index
+      const destination = persistedGroup * GAIN_DETECTION_GROUP_ENTRIES + index
       for (const [property, field] of PERSISTED_POINT_FIELDS) {
         persisted.points[field][destination] = source[property]
       }
@@ -253,13 +251,13 @@ export class GainPointWorkArena {
     this.persistGeneration(
       persisted,
       0,
-      STATE_GAIN_ANALYSIS_CURRENT,
+      GAIN_DETECTION_CURRENT,
       persisted.pointCounts[0]
     )
     this.persistGeneration(
       persisted,
       1,
-      STATE_GAIN_ANALYSIS_NEXT,
+      GAIN_DETECTION_NEXT,
       persisted.pointCounts[1]
     )
   }
@@ -302,7 +300,7 @@ class PointSearchState {
     this.windowStart = 0
     this.windowEnd = 0
     this.expansions = 0
-    this.indexPosition = STATE_GAIN_ANALYSIS_NO_ENTRY
+    this.indexPosition = GAIN_DETECTION_NO_ENTRY
     this.pointCount = 0
   }
 
@@ -429,8 +427,8 @@ export class GainDetectionScratch {
    */
   constructor() {
     const plan = new GainRecordPlan(
-      STATE_GAIN_ANALYSIS_GAIN_MAX_CHANNELS,
-      STATE_GAIN_ANALYSIS_GAIN_BANDS
+      GAIN_DETECTION_MAX_CHANNELS,
+      GAIN_DETECTION_BANDS
     )
     this.arena = new GainPointWorkArena()
     this.sentinels = Array.from({ length: 3 }, () => new GainPointWorkEntry())
@@ -438,19 +436,19 @@ export class GainDetectionScratch {
     this.absoluteLevels = new Float32Array(GAIN_WINDOW_BLOCKS)
     this.scaleFactors = new Float32Array(GAIN_WINDOW_BLOCKS + 1)
     this.pointStates = Array.from(
-      { length: STATE_GAIN_ANALYSIS_GROUP_ENTRIES },
+      { length: GAIN_DETECTION_GROUP_ENTRIES },
       () => new PointSearchState()
     )
     this.bandState = createBandState()
     this.deltaSums = new Int32Array(GAIN_WINDOW_BLOCKS)
     this.idealDeltaSums = new Int32Array(GAIN_WINDOW_BLOCKS)
-    this.eventLocations = new Int32Array(STATE_GAIN_ANALYSIS_GROUP_ENTRIES)
-    this.eventDeltas = new Int32Array(STATE_GAIN_ANALYSIS_GROUP_ENTRIES)
+    this.eventLocations = new Int32Array(GAIN_DETECTION_GROUP_ENTRIES)
+    this.eventDeltas = new Int32Array(GAIN_DETECTION_GROUP_ENTRIES)
     this.records = plan.records
     this.plan = plan
     this.request = {}
-    this.unitChannelBlocks = new Array(STATE_GAIN_ANALYSIS_GAIN_MAX_CHANNELS)
-    this.unitAnalysisStates = new Array(STATE_GAIN_ANALYSIS_GAIN_MAX_CHANNELS)
+    this.unitChannelBlocks = new Array(GAIN_DETECTION_MAX_CHANNELS)
+    this.unitAnalysisStates = new Array(GAIN_DETECTION_MAX_CHANNELS)
     this.measurement = new GainMeasurementScratch()
     this.envelope = new GainEnvelopeScratch()
     this.span = {
@@ -476,16 +474,16 @@ export class GainDetectionScratch {
       length: 0,
     }
     this.probes = {
-      entry: new Int32Array(STATE_GAIN_ANALYSIS_GROUP_ENTRIES),
-      hasCandidate: new Uint8Array(STATE_GAIN_ANALYSIS_GROUP_ENTRIES),
-      cost: new Uint32Array(STATE_GAIN_ANALYSIS_GROUP_ENTRIES),
-      first: new Int32Array(STATE_GAIN_ANALYSIS_GROUP_ENTRIES),
-      second: new Int32Array(STATE_GAIN_ANALYSIS_GROUP_ENTRIES),
+      entry: new Int32Array(GAIN_DETECTION_GROUP_ENTRIES),
+      hasCandidate: new Uint8Array(GAIN_DETECTION_GROUP_ENTRIES),
+      cost: new Uint32Array(GAIN_DETECTION_GROUP_ENTRIES),
+      first: new Int32Array(GAIN_DETECTION_GROUP_ENTRIES),
+      second: new Int32Array(GAIN_DETECTION_GROUP_ENTRIES),
       length: 0,
     }
     this.action = {
       merge: false,
-      entry: STATE_GAIN_ANALYSIS_NO_ENTRY,
+      entry: GAIN_DETECTION_NO_ENTRY,
       cost: 0,
       first: 0,
       second: 0,
@@ -591,11 +589,11 @@ function createGainCandidateBlock() {
   return {
     channelOrdinal: 0,
     currentGainRecords: Array.from(
-      { length: STATE_GAIN_ANALYSIS_GAIN_BANDS },
+      { length: GAIN_DETECTION_BANDS },
       () => new GainRecord()
     ),
     previousGainRecords: Array.from(
-      { length: STATE_GAIN_ANALYSIS_GAIN_BANDS },
+      { length: GAIN_DETECTION_BANDS },
       () => new GainRecord()
     ),
   }
@@ -608,7 +606,7 @@ function createGainCandidateBlock() {
  */
 function createGainCandidateBank() {
   return Array.from(
-    { length: STATE_GAIN_ANALYSIS_GAIN_MAX_CHANNELS },
+    { length: GAIN_DETECTION_MAX_CHANNELS },
     createGainCandidateBlock
   )
 }
@@ -621,8 +619,8 @@ function createGainCandidateBank() {
 function createStereoMergeFrontier() {
   return {
     count: 0,
-    bands: new Uint8Array(STATE_GAIN_ANALYSIS_GAIN_BANDS),
-    records: Array.from({ length: STATE_GAIN_ANALYSIS_GAIN_BANDS }, () => [
+    bands: new Uint8Array(GAIN_DETECTION_BANDS),
+    records: Array.from({ length: GAIN_DETECTION_BANDS }, () => [
       new GainRecord(),
       new GainRecord(),
     ]),
@@ -636,16 +634,13 @@ function createStereoMergeFrontier() {
  */
 function createAdjacentMergeFrontier() {
   return {
-    counts: new Uint8Array(STATE_GAIN_ANALYSIS_GAIN_MAX_CHANNELS),
+    counts: new Uint8Array(GAIN_DETECTION_MAX_CHANNELS),
     bands: Array.from(
-      { length: STATE_GAIN_ANALYSIS_GAIN_MAX_CHANNELS },
-      () => new Uint8Array(STATE_GAIN_ANALYSIS_GAIN_BANDS)
+      { length: GAIN_DETECTION_MAX_CHANNELS },
+      () => new Uint8Array(GAIN_DETECTION_BANDS)
     ),
-    records: Array.from({ length: STATE_GAIN_ANALYSIS_GAIN_MAX_CHANNELS }, () =>
-      Array.from(
-        { length: STATE_GAIN_ANALYSIS_GAIN_BANDS },
-        () => new GainRecord()
-      )
+    records: Array.from({ length: GAIN_DETECTION_MAX_CHANNELS }, () =>
+      Array.from({ length: GAIN_DETECTION_BANDS }, () => new GainRecord())
     ),
   }
 }
@@ -690,9 +685,9 @@ export class LowRateGainScratch {
     if (!Number.isInteger(nestedDepth) || nestedDepth < 0) {
       throw new RangeError('ATRAC3plus nested gain scratch depth is invalid')
     }
-    this.source = new Float32Array(STATE_GAIN_ANALYSIS_GAIN_WINDOW_SAMPLES)
-    this.incumbent = new Float32Array(STATE_GAIN_ANALYSIS_GAIN_WINDOW_SAMPLES)
-    this.candidate = new Float32Array(STATE_GAIN_ANALYSIS_GAIN_WINDOW_SAMPLES)
+    this.source = new Float32Array(GAIN_DETECTION_WINDOW_SAMPLES)
+    this.incumbent = new Float32Array(GAIN_DETECTION_WINDOW_SAMPLES)
+    this.candidate = new Float32Array(GAIN_DETECTION_WINDOW_SAMPLES)
     this.completeIncumbent = new Float32Array(COMPLETE_SIGNAL_SAMPLES)
     this.completeCandidate = new Float32Array(COMPLETE_SIGNAL_SAMPLES)
     this.gainScale = new GainScaleScratch()
@@ -708,17 +703,15 @@ export class LowRateGainScratch {
     this.postStereoBlocks = createGainCandidateBank()
     this.preOverflowBlocks = createGainCandidateBank()
     this.monoSources = new Array(1)
-    this.stereoSources = new Array(STATE_GAIN_ANALYSIS_GAIN_MAX_CHANNELS)
+    this.stereoSources = new Array(GAIN_DETECTION_MAX_CHANNELS)
     this.publication = new GainRecordPlan(
-      STATE_GAIN_ANALYSIS_GAIN_MAX_CHANNELS,
-      STATE_GAIN_ANALYSIS_GAIN_BANDS
+      GAIN_DETECTION_MAX_CHANNELS,
+      GAIN_DETECTION_BANDS
     )
     this.stereoFrontier = createStereoMergeFrontier()
-    this.band0FrontierActive = new Uint8Array(
-      STATE_GAIN_ANALYSIS_GAIN_MAX_CHANNELS
-    )
+    this.band0FrontierActive = new Uint8Array(GAIN_DETECTION_MAX_CHANNELS)
     this.band0FrontierRecords = Array.from(
-      { length: STATE_GAIN_ANALYSIS_GAIN_MAX_CHANNELS },
+      { length: GAIN_DETECTION_MAX_CHANNELS },
       () => new GainRecord()
     )
     this.adjacentFrontier = createAdjacentMergeFrontier()
@@ -764,7 +757,7 @@ export class GainAnalysisScratch {
     if (
       !Number.isInteger(nestedDepth) ||
       nestedDepth < -1 ||
-      nestedDepth > STATE_GAIN_ANALYSIS_GAIN_MAX_CHANNELS
+      nestedDepth > GAIN_DETECTION_MAX_CHANNELS
     ) {
       throw new RangeError('ATRAC3plus gain scratch depth is invalid')
     }
