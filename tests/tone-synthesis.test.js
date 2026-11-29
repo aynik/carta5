@@ -153,6 +153,37 @@ describe('ATRAC3plus decoder tone synthesis', () => {
     expect(subbands.slice(128).every((value) => value === 1)).toBe(true)
   })
 
+  it('honors attack-only start gates when gateEndValid is zero', () => {
+    const pool = new BufferPool()
+    const channel = new DecodeChannelState()
+    const currentSlot = channel.toneSlots[1]
+    currentSlot.shared[TONE_HEADER_ENABLE_WORD] = 1
+    currentSlot.shared[TONE_HEADER_MODE_WORD] = 1
+    const current = currentSlot.records[0]
+    current.gateStartValid = 1
+    current.gateStartIndex = 13
+    current.gateEndValid = 0
+    current.gateEndIndex = 0
+    setEntries(current, [[48, 0, 5, 165]])
+    const subbands = new Float32Array(2048)
+
+    addDecodedTones(
+      channel,
+      channel,
+      subbands,
+      0,
+      pool.decoder.scratch.toneSynthesis
+    )
+    expect(current).toMatchObject({
+      hasLeftFade: 1,
+      leftIndex: 180,
+      hasRightFade: 0,
+      rightIndex: 256,
+    })
+    // Current frame's 0..127 precedes leftIndex=180 and must remain silent.
+    expect(subbands.slice(0, 128).every((value) => value === 0)).toBe(true)
+  })
+
   it('adds decoded broadband noise and advances only staged syntax', () => {
     const shared = new SharedState()
     shared.noisePresent = 1

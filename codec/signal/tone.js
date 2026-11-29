@@ -272,7 +272,8 @@ export function addDecodedTones(
     const current = currentSlot.records[band]
     if (
       current.gateStartValid === 0 ||
-      current.gateEndIndex <= current.gateStartIndex
+      (current.gateEndValid !== 0 &&
+        current.gateEndIndex <= current.gateStartIndex)
     ) {
       if (previous.gateStartValid === 0) {
         current.leftIndex = 0
