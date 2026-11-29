@@ -24,7 +24,7 @@ import {
 /** @typedef {import('../../state/gain/analysis.js').GainDetectionScratch} GainDetectionScratch */
 /** @typedef {import('../../state/gain/analysis.js').LowRateGainScratch} LowRateGainScratch */
 
-const GAIN_UNITY_LEVEL = -GAIN_MINIMUM
+const GAIN_UNITY_LEVEL = 0 - GAIN_MINIMUM
 
 /**
  * Resolve detector tuning into caller-owned coding-unit storage.
