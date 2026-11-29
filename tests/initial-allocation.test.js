@@ -43,7 +43,6 @@ function floatBits(value) {
 function createInitialFixture() {
   const pool = new BufferPool()
   const transaction = pool.encoder.frame.allocationTransactions[0].reset(2)
-  transaction.toneSwapGate = pool.encoder.scratch.toneSwapGates[0].beginFrame()
   transaction.coreMode = 0x13
   transaction.bandCount = 27
   transaction.sampleRateHz = 44100

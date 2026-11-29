@@ -18,7 +18,6 @@ import { ChannelSyntaxState } from '../../state/shared.js'
 import { ToneDecodeScratch } from '../../state/decoder/syntax.js'
 import { ToneSlot } from '../../state/tone.js'
 import { BitReader } from '../bitstream.js'
-import { buildToneItemMap } from './writer.js'
 import {
   TONE_HEADER_BAND_COUNT_WORD,
   TONE_HEADER_ENABLE_WORD,
@@ -26,6 +25,66 @@ import {
   TONE_HEADER_MODE_WORD,
   TONE_HEADER_SWAP_ARRAY_WORD,
 } from '../../core/constants.js'
+
+/**
+ * Map one tone item to the nearest/same-position base item.
+ *
+ * @param {number} item Current item index.
+ * @param {number} baseCount Reference item count.
+ * @param {number} currentFrequency Current frequency step.
+ * @param {Int32Array} baseSteps Reference frequency steps.
+ * @returns {number} Reference item index, or `-1`.
+ */
+function mappedToneItemIndex(item, baseCount, currentFrequency, baseSteps) {
+  let nearest = -1
+  let difference = Number.POSITIVE_INFINITY
+  for (let baseItem = 0; baseItem < baseCount; baseItem++) {
+    const candidate = Math.abs(currentFrequency - baseSteps[baseItem])
+    if (candidate < difference) {
+      difference = candidate
+      nearest = baseItem
+    }
+  }
+  if (nearest >= 0 && difference <= 7) return nearest
+  if (nearest >= 0 && item < baseCount) return item
+  return -1
+}
+
+/**
+ * Build the concatenated secondary-to-primary tone item map used by decoding.
+ *
+ * @param {Int32Array} destination Caller-owned item map.
+ * @param {ToneSynthesisRecord[]} records Secondary-channel records.
+ * @param {ToneSynthesisRecord[]} baseRecords Primary-channel records.
+ * @param {Uint8Array} present Per-band presence flags.
+ * @param {number} count Active tone-record count.
+ * @returns {number} Required concatenated map length.
+ */
+function buildToneItemMap(destination, records, baseRecords, present, count) {
+  destination.fill(-1)
+  let mapIndex = 0
+  for (let band = 0; band < count; band++) {
+    if (present[band] === 0) continue
+    const record = records[band]
+    const itemCount = Math.max(record?.entryCount ?? 0, 0)
+    if (itemCount <= 0) continue
+    const base = baseRecords[band]
+    const baseCount = Math.max(base?.entryCount ?? 0, 0)
+    for (let item = 0; item < itemCount; item++) {
+      const target = mapIndex + item
+      if (target < destination.length) {
+        destination[target] = mappedToneItemIndex(
+          item,
+          baseCount,
+          record?.steps?.[item] ?? 0,
+          base.steps
+        )
+      }
+    }
+    mapIndex += itemCount
+  }
+  return mapIndex
+}
 
 /**
  * Error raised when tone decode input violates the decoder or bitstream contract.

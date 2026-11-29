@@ -179,18 +179,6 @@ export const ANALYSIS_INTENSITY_BAND_COUNT = 16
 /** Analysis intensity samples. */
 export const ANALYSIS_INTENSITY_SAMPLES = 128
 
-/** Analysis tone analysis bands. */
-export const ANALYSIS_TONE_ANALYSIS_BANDS = 16
-
-/** Analysis tone analysis frame samples. */
-export const ANALYSIS_TONE_ANALYSIS_FRAME_SAMPLES = 256
-
-/** Analysis tone detection bands. */
-export const ANALYSIS_TONE_DETECTION_BANDS = 16
-
-/** Analysis tone detection frame samples. */
-export const ANALYSIS_TONE_DETECTION_FRAME_SAMPLES = 256
-
 /** Anti phase ratio. */
 export const ANTI_PHASE_RATIO = Math.fround(1 - 1 / 32768)
 
@@ -212,9 +200,6 @@ export const BOUNDARY_START = 0
 /** Channel header bits. */
 export const CHANNEL_HEADER_BITS =
   CODE_TABLE_CONTEXT_BITS + CODE_TABLE_MODE_BITS
-
-/** Channels. */
-export const CHANNELS = 2
 
 /** Code-table forbidden bits. */
 export const CODE_TABLE_FORBIDDEN_BITS = 0x4000
@@ -279,9 +264,6 @@ export const CORRELATION_LOG_FALLBACK = -160
 /** Count mask. */
 export const COUNT_MASK = 7
 
-/** Current tone slot. */
-export const CURRENT_TONE_SLOT = 4
-
 /** Curve bits. */
 export const CURVE_BITS = 2
 
@@ -299,9 +281,6 @@ export const DEFAULT_PCM_SAMPLE_RATE = 44100
 
 /** Delta header bits. */
 export const DELTA_HEADER_BITS = 5
-
-/** DFT bins. */
-export const DFT_BINS = 129
 
 /** Direction lower. */
 export const DIRECTION_LOWER = 0
@@ -332,9 +311,6 @@ export const FIVE_BAND_AVERAGE_SCALE = 0.20000000298023224
 
 /** Float rounding bias. */
 export const FLOAT_ROUNDING_BIAS = Math.fround(12582912)
-
-/** Frequency base bits. */
-export const FREQUENCY_BASE_BITS = 10
 
 /** Gain band count. */
 export const GAIN_BAND_COUNT = 16
@@ -390,9 +366,6 @@ export const IN_PHASE_RATIO = Math.fround(1 / 32768)
 /** Increase energy ratio. */
 export const INCREASE_ENERGY_RATIO = Math.fround(1.587401)
 
-/** Independent amplitude mode. */
-export const INDEPENDENT_AMPLITUDE_MODE = 1
-
 /** Initial level. */
 export const INITIAL_LEVEL = 6
 
@@ -420,9 +393,6 @@ export const IO_SCALE_FACTOR_SYNTAX_CODEBOOK_HEADER_BITS = 2
 /** I/O scale-factor syntax scale-factor raw bits. */
 export const IO_SCALE_FACTOR_SYNTAX_SCALE_FACTOR_RAW_BITS = 6
 
-/** I/O tone syntax scale-factor raw bits. */
-export const IO_TONE_SYNTAX_SCALE_FACTOR_RAW_BITS = 6
-
 /** I/O word-length decoder mask. */
 export const IO_WORD_LENGTH_DECODER_MASK = 7
 
@@ -435,9 +405,6 @@ export const WORD_LENGTH_SHAPE_SHIFT_STRIDE = 9
 /** I/O word-length syntax codebook header bits. */
 export const IO_WORD_LENGTH_SYNTAX_CODEBOOK_HEADER_BITS = 2
 
-/** Joint mix scale. */
-export const JOINT_MIX_SCALE = Math.fround(0.5)
-
 /** Level mask. */
 export const LEVEL_MASK = 15
 
@@ -449,9 +416,6 @@ export const LOCATION_MASK = 31
 
 /** Max cross mix. */
 export const MAX_CROSS_MIX = 0.125
-
-/** Max entries. */
-export const MAX_ENTRIES = 16
 
 /** Max iteration. */
 export const MAX_ITERATION = 7
@@ -482,9 +446,6 @@ export const NARROW_OVERSHOOT = Math.fround(1.122462)
 
 /** Narrow undershoot. */
 export const NARROW_UNDERSHOOT = Math.fround(0.70710677)
-
-/** Natural log to decibels. */
-export const NATURAL_LOG_TO_DECIBELS = Math.fround(8.685889)
 
 /** Newest analysis slot. */
 export const NEWEST_ANALYSIS_SLOT = ANALYSIS_SLOTS - 1
@@ -518,9 +479,6 @@ export const PCM_WAVE_HEADER_BYTES = 44
 
 /** Power slot. */
 export const POWER_SLOT = 6
-
-/** Previous tone slot. */
-export const PREVIOUS_TONE_SLOT = 3
 
 /** QMF window samples. */
 export const QMF_WINDOW_SAMPLES = ANALYSIS_TAIL_SAMPLES + FRAME_SAMPLES
@@ -558,9 +516,6 @@ export const REDUCTION_LEVEL_FLOOR = -6
 
 /** Row length. */
 export const ROW_LENGTH = QUANTIZATION_UNIT_COUNT
-
-/** Scale-factor delta base. */
-export const SCALE_FACTOR_DELTA_BASE = 0x22
 
 /** Scale-factor forbidden bits. */
 export const SCALE_FACTOR_FORBIDDEN_BITS = 0x4000
@@ -634,30 +589,6 @@ export const TARGET_LIVE = 0
 /** Target retired. */
 export const TARGET_RETIRED = 3
 
-/** Tone accumulate fused. */
-export const TONE_ACCUMULATE_FUSED = 0
-
-/** Tone accumulate separate. */
-export const TONE_ACCUMULATE_SEPARATE = 1
-
-/** Tone analysis source samples. */
-export const TONE_ANALYSIS_SOURCE_SAMPLES = 320
-
-/** Tone budget. */
-export const TONE_BUDGET = 0x30
-
-/** Tone count bits. */
-export const TONE_COUNT_BITS = 4
-
-/** Tone crossfade decoder reconstruction. */
-export const TONE_CROSSFADE_DECODER_RECONSTRUCTION = 1
-
-/** Tone crossfade encoder residual. */
-export const TONE_CROSSFADE_ENCODER_RESIDUAL = 0
-
-/** Tone detection DFT words. */
-export const TONE_DETECTION_DFT_WORDS = 132
-
 /** Tone header band count word. */
 export const TONE_HEADER_BAND_COUNT_WORD = 2
 
@@ -694,41 +625,17 @@ export const TONE_HEADER_SWAP_MODE_WORD = 40
 /** Tone header swap array word. */
 export const TONE_HEADER_SWAP_ARRAY_WORD = 41
 
-/** Tone invalid bits. */
-export const TONE_INVALID_BITS = 0x4000
-
 /** Tone item map length. */
 export const TONE_ITEM_MAP_LENGTH = 0x30
-
-/** Tone magnitude scale. */
-export const TONE_MAGNITUDE_SCALE = Math.fround(0.9169922)
 
 /** Tone max entries. */
 export const TONE_MAX_ENTRIES = 16
 
-/** Tone phase bits. */
-export const TONE_PHASE_BITS = 5
-
-/** Tone phase bucket scale. */
-export const TONE_PHASE_BUCKET_SCALE = Math.fround(1 / 64)
-
-/** Tone pre gate peak ratio. */
-export const TONE_PRE_GATE_PEAK_RATIO = Math.fround(1.75)
-
 /** Tone record count. */
 export const TONE_RECORD_COUNT = 16
 
-/** Tone residual slot. */
-export const TONE_RESIDUAL_SLOT = 4
-
-/** Tone retention ratio. */
-export const TONE_RETENTION_RATIO = Math.fround(0.9)
-
 /** Tone shared words. */
 export const TONE_SHARED_WORDS = 57
-
-/** Tone slot count. */
-export const TONE_SLOT_COUNT = 5
 
 /** Transforms spectral reconstruction noise scale. */
 export const TRANSFORMS_SPECTRAL_RECONSTRUCTION_NOISE_SCALE = Math.fround(
@@ -830,9 +737,6 @@ export const OFFSET_MAX_UNITS = 5 * OFFSET_SCALE
 
 /** Offset min units. */
 export const OFFSET_MIN_UNITS = -6 * OFFSET_SCALE
-
-/** Tone source sample. */
-export const TONE_SOURCE_SAMPLE = 4 * SUBBAND_SAMPLES
 
 /** Gain control epsilon. */
 export const GAIN_CONTROL_EPSILON = Math.fround(1e-8)

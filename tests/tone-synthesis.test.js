@@ -4,17 +4,9 @@ import { DecodeChannelState } from '../codec/state/decoder/image.js'
 
 import { SharedState } from '../codec/state/shared.js'
 import { BufferPool } from '../codec/state/storage.js'
-import {
-  addDecodedTones,
-  synthesizeTonePair,
-  writeToneResidual,
-} from '../codec/signal/tone.js'
+import { addDecodedTones, synthesizeTonePair } from '../codec/signal/tone.js'
 import { addSubbandNoise } from '../codec/signal/noise.js'
 import {
-  TONE_ACCUMULATE_FUSED,
-  TONE_ACCUMULATE_SEPARATE,
-  TONE_CROSSFADE_DECODER_RECONSTRUCTION,
-  TONE_CROSSFADE_ENCODER_RESIDUAL,
   TONE_HEADER_ENABLE_WORD,
   TONE_HEADER_FREQUENCY_ARRAY_WORD,
   TONE_HEADER_MODE_WORD,
@@ -70,23 +62,11 @@ function records() {
   return { previous, current }
 }
 
-describe('ATRAC3plus shared tone synthesis', () => {
-  it('matches reference tables, encoder residual, and decoder traversal', () => {
+describe('ATRAC3plus decoder tone synthesis', () => {
+  it('matches reference tables and decoder traversal', () => {
     const { previous, current } = records()
     const pool = new BufferPool()
-    const scratch = pool.encoder.scratch.tone.synthesis
-    const fused = synthesizeTonePair(
-      previous,
-      current,
-      0,
-      0,
-      1,
-      1,
-      1,
-      TONE_CROSSFADE_ENCODER_RESIDUAL,
-      TONE_ACCUMULATE_FUSED,
-      scratch
-    ).slice()
+    const scratch = pool.decoder.scratch.toneSynthesis
     const separate = synthesizeTonePair(
       previous,
       current,
@@ -95,33 +75,21 @@ describe('ATRAC3plus shared tone synthesis', () => {
       1,
       1,
       1,
-      TONE_CROSSFADE_DECODER_RECONSTRUCTION,
-      TONE_ACCUMULATE_SEPARATE,
       scratch
     ).slice()
-    const source = Float32Array.from(
-      { length: 128 },
-      (_, index) => (((index * 19 + 3) % 127) - 63) / 8
-    )
-    const residual = new Float32Array(128)
-    writeToneResidual(source, fused, residual)
 
     expect([
       hash(TONE_SYNTHESIS_SINE),
       hash(TONE_SYNTHESIS_CROSSFADE),
-      hash(fused),
       hash(separate),
       hash(scratch.previous),
       hash(scratch.current),
-      hash(residual),
     ]).toEqual([
       '210a00f30460ffb7',
       'ceea09a9166288d5',
-      '3a55e70b4c91e332',
       '64c9d29d49e4c392',
       'fd569f894457ef1d',
       '1af5194c9babfce1',
-      'bf378a17b3433bad',
     ])
   })
 
@@ -139,9 +107,7 @@ describe('ATRAC3plus shared tone synthesis', () => {
         0,
         0,
         0,
-        TONE_CROSSFADE_ENCODER_RESIDUAL,
-        TONE_ACCUMULATE_FUSED,
-        pool.encoder.scratch.tone.synthesis,
+        pool.decoder.scratch.toneSynthesis,
         output
       )
     ).toThrow(RangeError)

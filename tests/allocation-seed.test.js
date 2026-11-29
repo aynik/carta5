@@ -47,7 +47,6 @@ function float32Bits(values) {
 function createSeedFixture() {
   const pool = new BufferPool()
   const transaction = pool.encoder.frame.allocationTransactions[0].reset(2)
-  transaction.toneSwapGate = pool.encoder.scratch.toneSwapGates[0].beginFrame()
   transaction.coreMode = 15
   transaction.bandCount = 27
   transaction.sampleRateHz = 48000

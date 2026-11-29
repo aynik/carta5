@@ -10,7 +10,6 @@ import {
   analyzeBands,
   applyIntensity,
   planGain,
-  planTones,
   prepareGeometry,
   rotateHistory,
 } from '../codec/analysis/stage.js'
@@ -84,9 +83,6 @@ describe('ATRAC3plus detached analysis stage chain', () => {
     expect(bufferPool.encoder.scratch.gain.detection.request).toBe(request)
     expect(frame.sharedCodingUnits[0].scaleFactorCount).toBe(32)
     expect(frame.sharedCodingUnits[0].quantizationUnitCount).toBe(32)
-    expect([...frame.channelBlocks[0].toneSlots[4].shared.slice(0, 3)]).toEqual(
-      [0, 1, 1]
-    )
     expect(frame.channelBlocks[0].previousGainRecords[0].locations[0]).toBe(20)
     expect(frame.gainScaledSpectra[0].some((value) => value !== 0)).toBe(true)
     expect(frame.gainScaledSpectra[0]).not.toEqual(frame.gainUnscaledSpectra[0])
@@ -140,9 +136,6 @@ describe('ATRAC3plus detached analysis stage chain', () => {
     expect(allocation.scaleFactorPlan).toBe(
       bufferPool.encoder.frame.scaleFactorPlan
     )
-    expect(allocation.toneSwapGate).toBe(
-      bufferPool.encoder.scratch.toneSwapGates[0]
-    )
     expect(allocation.spectrumBits[0][0]).toBe(5323)
     expect(allocation.spectrumBits[0][1]).toBe(5584)
     expect(allocation.channelBlocks[0].syntax.codeTableContext).toBe(1)
@@ -162,12 +155,6 @@ describe('ATRAC3plus detached analysis stage chain', () => {
         (value) => value === 0
       )
     ).toBe(true)
-    expect([
-      ...bufferPool.encoder.state.channelBlocks[0].toneSlots[4].shared.slice(
-        0,
-        3
-      ),
-    ]).toEqual([0, 0, 0])
   })
 
   it('rejects an uninitialized topology before rotating or analyzing state', () => {
@@ -244,7 +231,6 @@ describe('ATRAC3plus detached analysis stage chain', () => {
     frame = rotateHistory()(frame)
     frame = analyzeBands(context)(frame)
     frame = applyIntensity(context)(frame)
-    frame = planTones(context)(frame)
     frame = planGain(context)(frame)
 
     expect(

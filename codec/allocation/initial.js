@@ -16,12 +16,10 @@ import { measureInvariantAllocationBits } from '../syntax/allocation.js'
 import { planCodeTableSection } from '../syntax/code-table/writer.js'
 import { selectGainSyntax } from '../syntax/gain/writer.js'
 import { planScaleFactorSection } from '../syntax/scale-factor/writer.js'
-import { planToneSection } from '../syntax/tone/writer.js'
 import { planRawWordLengthSection } from '../syntax/word-length/writer.js'
 import { CodeTableAccountingTransaction } from '../state/code-table.js'
 import { GainCodingPlan } from '../state/gain/coding.js'
 import { ScaleFactorCodingPlan } from '../state/scale-factor.js'
-import { ToneCodingPlan, ToneSwapGate } from '../state/tone.js'
 import { WordLengthAccountingTransaction } from '../state/word-length.js'
 
 /**
@@ -109,8 +107,6 @@ function validateInitialAllocation(transaction, shared) {
       transaction.codeTableTransaction instanceof CodeTableAccountingTransaction
     ) ||
     !(transaction.gainPlan instanceof GainCodingPlan) ||
-    !(transaction.tonePlan instanceof ToneCodingPlan) ||
-    !(transaction.toneSwapGate instanceof ToneSwapGate) ||
     !Number.isInteger(transaction.coreMode)
   ) {
     throw new RangeError('ATRAC3plus initial allocation geometry is invalid')
@@ -274,16 +270,11 @@ function planInitialSidechains(transaction, shared) {
     transaction.coreMode,
     transaction.gainPlan
   )
-  planToneSection(
-    transaction.channelBlocks,
-    transaction.toneSwapGate,
-    transaction.tonePlan
-  )
   transaction.fixedBits = measureInvariantAllocationBits(
     shared,
     transaction.channelCount,
     transaction.gainPlan.bits,
-    transaction.tonePlan.totalBits
+    1
   )
   transaction.wordLengthBits = transaction.wordLengthTransaction.bits
   transaction.scaleFactorBits =

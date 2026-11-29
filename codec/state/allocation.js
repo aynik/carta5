@@ -117,8 +117,6 @@ export class CodingUnitAllocationTransaction {
     this.scaleFactorPlan = null
     this.codeTableTransaction = null
     this.gainPlan = null
-    this.tonePlan = null
-    this.toneSwapGate = null
     this.reset(0)
   }
 
@@ -156,7 +154,6 @@ export class CodingUnitAllocationTransaction {
     this.gainUnscaledSpectra.fill(null)
     this.symbols.length = channelCount
     this.symbols.fill(null)
-    this.toneSwapGate = null
     this.coreMode = 0
     this.bandCount = 0
     this.sampleRateHz = 0
@@ -233,22 +230,19 @@ export class CodingUnitAllocationTransaction {
    * @param {object} scaleFactorPlan Scale-factor syntax plan.
    * @param {object} codeTableTransaction Code-table accounting owner.
    * @param {object} gainPlan Gain syntax plan.
-   * @param {object} tonePlan Tone syntax plan.
    * @returns {CodingUnitAllocationTransaction} This transaction.
    */
   bindPlans(
     wordLengthTransaction,
     scaleFactorPlan,
     codeTableTransaction,
-    gainPlan,
-    tonePlan
+    gainPlan
   ) {
     if (
       !wordLengthTransaction ||
       !scaleFactorPlan ||
       !codeTableTransaction ||
-      !gainPlan ||
-      !tonePlan
+      !gainPlan
     ) {
       throw new RangeError('ATRAC3plus allocation plan binding is invalid')
     }
@@ -256,21 +250,19 @@ export class CodingUnitAllocationTransaction {
     this.scaleFactorPlan = scaleFactorPlan
     this.codeTableTransaction = codeTableTransaction
     this.gainPlan = gainPlan
-    this.tonePlan = tonePlan
     return this
   }
 
   /**
-   * Begin one allocation attempt using the stable plans and a fresh tone gate.
+   * Begin one allocation attempt using the stable plans.
    * Channel-local resources must subsequently be supplied with bindChannel().
    *
    * @param {number} channelCount Active coding-unit channels.
    * @param {number} coreMode Profile core-mode selector.
    * @param {number} allocationBudgetBits Retry-adjusted coding-unit budget.
-   * @param {object} toneSwapGate Per-frame tone swap gate.
    * @returns {CodingUnitAllocationTransaction} This reset and partially bound transaction.
    */
-  beginAttempt(channelCount, coreMode, allocationBudgetBits, toneSwapGate) {
+  beginAttempt(channelCount, coreMode, allocationBudgetBits) {
     if (
       !Number.isInteger(coreMode) ||
       coreMode < 0 ||
@@ -280,16 +272,13 @@ export class CodingUnitAllocationTransaction {
       !this.wordLengthTransaction ||
       !this.scaleFactorPlan ||
       !this.codeTableTransaction ||
-      !this.gainPlan ||
-      !this.tonePlan ||
-      !toneSwapGate
+      !this.gainPlan
     ) {
       throw new RangeError('ATRAC3plus allocation attempt binding is invalid')
     }
     this.reset(channelCount)
     this.coreMode = coreMode
     this.allocationBudgetBits = allocationBudgetBits
-    this.toneSwapGate = toneSwapGate
     return this
   }
 

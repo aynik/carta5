@@ -206,7 +206,7 @@ describe('ATRAC3plus profile resolution', () => {
       hash.update(frame)
     }
     expect(hash.digest('hex')).toBe(
-      '2ac5ef4f71636c32b8d3b69c9417e52e134870b890c66b47a8100cd5a0b8c084'
+      'ae23db10261e2173e435cff6bcbd4452ea9199b42514312fa1baa9cac476203d'
     )
   }, 15000)
 
@@ -244,43 +244,43 @@ describe('ATRAC3plus profile resolution', () => {
 
   it('matches reference coding-unit policy for representative profiles', () => {
     const expected = new Map([
-      [9, [[3, 27, 23, 1, 5947]]],
+      [9, [[3, 27, 23, 5947]]],
       [
         16,
         [
-          [3, 27, 19, 0, 4702],
-          [1, 27, 15, 0, 2351],
-          [3, 27, 19, 0, 4702],
-          [4, 1, 0, 0, 136],
+          [3, 27, 19, 4702],
+          [1, 27, 15, 2351],
+          [3, 27, 19, 4702],
+          [4, 1, 0, 136],
         ],
       ],
       [
         20,
         [
-          [3, 27, 20, 0, 5058],
-          [1, 27, 15, 0, 2529],
-          [3, 27, 20, 0, 5058],
-          [3, 27, 20, 0, 5058],
-          [4, 1, 0, 0, 136],
+          [3, 27, 20, 5058],
+          [1, 27, 15, 2529],
+          [3, 27, 20, 5058],
+          [3, 27, 20, 5058],
+          [4, 1, 0, 136],
         ],
       ],
       [
         35,
         [
-          [3, 26, 19, 0, 4318],
-          [1, 26, 15, 0, 2159],
-          [3, 26, 19, 0, 4318],
-          [4, 1, 0, 0, 136],
+          [3, 26, 19, 4318],
+          [1, 26, 15, 2159],
+          [3, 26, 19, 4318],
+          [4, 1, 0, 136],
         ],
       ],
       [
         39,
         [
-          [3, 26, 20, 0, 4638],
-          [1, 26, 15, 0, 2319],
-          [3, 26, 20, 0, 4638],
-          [3, 26, 20, 0, 4638],
-          [4, 1, 0, 0, 136],
+          [3, 26, 20, 4638],
+          [1, 26, 15, 2319],
+          [3, 26, 20, 4638],
+          [3, 26, 20, 4638],
+          [4, 1, 0, 136],
         ],
       ],
     ])
@@ -298,7 +298,6 @@ describe('ATRAC3plus profile resolution', () => {
           profiles.channelModes[unit],
           profiles.quantizationUnitCounts[unit],
           profiles.coreModes[unit],
-          profiles.toneAnalysisEnabled[unit],
           profiles.budgetBits[unit],
         ])
       ).toEqual(rows)

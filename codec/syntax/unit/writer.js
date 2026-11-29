@@ -10,8 +10,6 @@ import { packCodeTableSection } from '../code-table/writer.js'
 import { CodeTableAccountingTransaction } from '../../state/code-table.js'
 import { packChannelSpectrum } from '../spectrum/coding.js'
 import { SpectrumSyntaxScratch } from '../../state/spectrum/syntax.js'
-import { packToneSection } from '../tone/writer.js'
-import { ToneCodingPlan } from '../../state/tone.js'
 
 /**
  * Verify that every planned sidechain and accounting owner is bound to a valid mono or stereo transaction.
@@ -33,8 +31,7 @@ function validateTransaction(transaction, shared) {
     !(
       transaction.codeTableTransaction instanceof CodeTableAccountingTransaction
     ) ||
-    !(transaction.gainPlan instanceof GainCodingPlan) ||
-    !(transaction.tonePlan instanceof ToneCodingPlan)
+    !(transaction.gainPlan instanceof GainCodingPlan)
   ) {
     throw new RangeError('ATRAC3plus coding-unit transaction is not packable')
   }
@@ -121,7 +118,7 @@ export function packCodingUnit(transaction, shared, scratch, sink) {
     sink.write(0, 1)
   }
   packGainSection(transaction.gainPlan, sink)
-  packToneSection(transaction.channelBlocks, transaction.tonePlan, sink)
+  sink.write(0, 1)
   const noisePresent = shared.noisePresent ? 1 : 0
   sink.write(noisePresent, 1)
   if (noisePresent !== 0) {

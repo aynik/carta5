@@ -1,4 +1,4 @@
-/** Shared ATRAC3plus tone synthesis, crossfade, and residual primitives. */
+/** ATRAC3plus decoder tone synthesis and crossfade primitives. */
 
 import {
   TONE_AMPLITUDE_MULTIPLIERS,
@@ -10,9 +10,6 @@ import {
 import { float32Negate } from '../utils.js'
 import {
   TRANSFORMS_TONE_SAMPLES,
-  TONE_ACCUMULATE_SEPARATE,
-  TONE_CROSSFADE_DECODER_RECONSTRUCTION,
-  TONE_CROSSFADE_ENCODER_RESIDUAL,
   WINDOW_EDGE_1,
   WINDOW_EDGE_2,
   WINDOW_EDGE_3,
@@ -66,7 +63,6 @@ function preflightRecord(record) {
  * @param {number} amplitudeMode
  * @param {i32} polarityFlip
  * @param {number} polarityMode
- * @param {number} accumulation
  * @param {Float32Array} window
  */
 function synthesizeRecord(
@@ -76,7 +72,6 @@ function synthesizeRecord(
   amplitudeMode,
   polarityFlip,
   polarityMode,
-  accumulation,
   window
 ) {
   const entryCount = preflightRecord(record)
@@ -101,10 +96,9 @@ function synthesizeRecord(
       (((record.phaseBases[entry] & 0x1f) << 6) + baseOffset * step) & 0x7ff
     for (let sample = 0; sample < TRANSFORMS_TONE_SAMPLES; sample++) {
       const sine = TONE_SYNTHESIS_SINE[phase]
-      output[sample] =
-        accumulation === TONE_ACCUMULATE_SEPARATE
-          ? Math.fround(output[sample] + Math.fround(amplitude * sine))
-          : Math.fround(amplitude * sine + output[sample])
+      output[sample] = Math.fround(
+        output[sample] + Math.fround(amplitude * sine)
+      )
       phase = (phase + step) & 0x7ff
     }
   }
@@ -139,18 +133,15 @@ function synthesizeRecord(
  *
  * @param {ToneSynthesisRecord} previousRecord
  * @param {ToneSynthesisRecord} currentRecord
- * @param {number} policy
  * @param {ToneSynthesisScratch} scratch
  */
-function applyPairCrossfade(previousRecord, currentRecord, policy, scratch) {
+function applyPairCrossfade(previousRecord, currentRecord, scratch) {
   const previousCount = previousRecord?.entryCount ?? 0
   const currentCount = currentRecord?.entryCount ?? 0
-  const separationBias = policy === TONE_CROSSFADE_ENCODER_RESIDUAL ? 128 : 32
   const separated =
     previousCount < 1 ||
     currentCount < 1 ||
-    (previousRecord?.rightIndex ?? 0) - separationBias <
-      (currentRecord?.leftIndex ?? 0)
+    (previousRecord?.rightIndex ?? 0) - 32 < (currentRecord?.leftIndex ?? 0)
   const applyPrevious =
     !separated || (previousCount > 0 && previousRecord?.hasRightFade === 0)
   const applyCurrent =
@@ -182,8 +173,6 @@ function applyPairCrossfade(previousRecord, currentRecord, policy, scratch) {
  * @param {number} currentAmplitudeMode Current amplitude mode.
  * @param {number} currentPolarityFlip Current polarity flag.
  * @param {number} tonePolarityMode Coding-unit polarity mode.
- * @param {number} crossfadePolicy Crossfade policy selector.
- * @param {number} accumulation Accumulation policy selector.
  * @param {ToneSynthesisScratch} scratch Reusable synthesis work.
  * @param {Float32Array} [destination] Caller-owned output row.
  * @returns {Float32Array} The destination tone contribution.
@@ -196,8 +185,6 @@ export function synthesizeTonePair(
   currentAmplitudeMode,
   currentPolarityFlip,
   tonePolarityMode,
-  crossfadePolicy,
-  accumulation,
   scratch,
   destination = scratch?.output
 ) {
@@ -220,7 +207,6 @@ export function synthesizeTonePair(
       previousAmplitudeMode,
       previousPolarityFlip,
       tonePolarityMode,
-      accumulation,
       scratch.window
     )
   }
@@ -232,40 +218,14 @@ export function synthesizeTonePair(
       currentAmplitudeMode,
       currentPolarityFlip,
       tonePolarityMode,
-      accumulation,
       scratch.window
     )
   }
-  applyPairCrossfade(previousRecord, currentRecord, crossfadePolicy, scratch)
+  applyPairCrossfade(previousRecord, currentRecord, scratch)
   for (let sample = 0; sample < TRANSFORMS_TONE_SAMPLES; sample++) {
     destination[sample] = Math.fround(
       scratch.previous[sample] + scratch.current[sample]
     )
-  }
-  return destination
-}
-
-/**
- * Subtract a reconstructed tone contribution from its untouched QMF row.
- *
- * @param {Float32Array} source Untouched QMF samples.
- * @param {Float32Array} contribution Reconstructed tone contribution.
- * @param {Float32Array} destination Caller-owned residual output.
- * @returns {Float32Array} The destination residual.
- */
-export function writeToneResidual(source, contribution, destination) {
-  if (
-    !(source instanceof Float32Array) ||
-    !(contribution instanceof Float32Array) ||
-    !(destination instanceof Float32Array) ||
-    source.length < TRANSFORMS_TONE_SAMPLES ||
-    contribution.length < TRANSFORMS_TONE_SAMPLES ||
-    destination.length < TRANSFORMS_TONE_SAMPLES
-  ) {
-    throw new RangeError('ATRAC3plus tone residual geometry is invalid')
-  }
-  for (let sample = 0; sample < TRANSFORMS_TONE_SAMPLES; sample++) {
-    destination[sample] = Math.fround(source[sample] - contribution[sample])
   }
   return destination
 }
@@ -353,8 +313,6 @@ export function addDecodedTones(
       currentAmplitudeMode,
       currentHeader?.[TONE_HEADER_FREQUENCY_ARRAY_WORD + band] ?? 0,
       tonePolarityMode,
-      TONE_CROSSFADE_DECODER_RECONSTRUCTION,
-      TONE_ACCUMULATE_SEPARATE,
       scratch
     )
     const offset = band * TRANSFORMS_TONE_SAMPLES

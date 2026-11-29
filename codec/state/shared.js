@@ -77,7 +77,6 @@ export class CodingUnitProfiles {
     this.channelModes = new Uint8Array(MAX_CODING_UNITS)
     this.quantizationUnitCounts = new Uint8Array(MAX_CODING_UNITS)
     this.coreModes = new Uint8Array(MAX_CODING_UNITS)
-    this.toneAnalysisEnabled = new Uint8Array(MAX_CODING_UNITS)
     this.budgetBits = new Int32Array(MAX_CODING_UNITS)
     this.length = 0
   }
@@ -89,7 +88,6 @@ export class CodingUnitProfiles {
     this.channelModes.fill(0)
     this.quantizationUnitCounts.fill(0)
     this.coreModes.fill(0)
-    this.toneAnalysisEnabled.fill(0)
     this.budgetBits.fill(0)
     this.length = 0
   }

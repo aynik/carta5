@@ -10,7 +10,6 @@ import {
   planGainRecords,
 } from './gain/detection.js'
 import { applyIntensityStereo } from './stereo.js'
-import { analyzeTones } from './tones/planning.js'
 import { channelCorrelationTwoSegments } from './perceptual.js'
 import { rotateEncoderFrameHistories } from '../state/encoder.js'
 import { writeMdctOutputs } from './spectrum.js'
@@ -34,7 +33,7 @@ function prepareAnalysis(context) {
  * @returns {Function} Signal decision recipe.
  */
 function analyzeSignal(context) {
-  return pipe(context, applyIntensity, planTones, planGain)
+  return pipe(context, applyIntensity, planGain)
 }
 
 /**
@@ -165,34 +164,8 @@ export function applyIntensity(context) {
 }
 
 /**
- * Plan complete per-unit tone syntax and residuals in detached state.
- *
- * @param {object} context Pipeline ownership context.
- * @returns {Function} Tone application.
- */
-export function planTones(context) {
-  const encoder = context.bufferPool.encoder
-  const { topology } = encoder.state
-  return (frame) => {
-    for (let unit = 0; unit < topology.codingUnitCount; unit++) {
-      analyzeTones(
-        frame.channelBlocks,
-        frame.analysisStates,
-        topology.codingUnitChannels[unit],
-        topology.codingUnitProfiles.channelModes[unit],
-        topology.codingUnitProfiles.toneAnalysisEnabled[unit],
-        context.profile.bitrateKbps,
-        encoder.scratch.tone
-      )
-    }
-    return frame
-  }
-}
-
-/**
  * Plan gain records per coding unit and publish them only into detached state.
- * Intensity-stereo and tone applications run immediately before this one; gain
- * deliberately owns neither policy.
+ * Intensity-stereo runs immediately before this stage; gain does not own that policy.
  *
  * @param {object} context Pipeline ownership context.
  * @returns {Function} Gain application.

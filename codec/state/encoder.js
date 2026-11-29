@@ -16,7 +16,6 @@ import {
   GAIN_POINT_ENTRY_COUNT,
   GAIN_POINT_GROUPS,
   SCALE_HISTORY_BANDS,
-  TONE_SLOT_COUNT,
 } from '../core/constants.js'
 import {
   GAIN_HISTORY_INITIAL_VALUE,
@@ -37,7 +36,6 @@ import { lowRateGainScratchDepth } from './gain/analysis.js'
 import { ScaleFactorCodingPlan } from './scale-factor.js'
 import { ChannelSyntaxState, SharedState, StreamTopology } from './shared.js'
 import { ChannelIntensityHistory, IntensityStereoState } from './stereo.js'
-import { ToneCodingPlan, ToneSlot } from './tone.js'
 import {
   WordLengthAccountingTransaction,
   WordLengthPricingWorkspace,
@@ -309,10 +307,6 @@ export class EncodeChannelState {
     this.currentScaleHistory = new EncodeScaleHistory()
     this.previousScaleHistory = new EncodeScaleHistory()
     this.intensityHistory = new ChannelIntensityHistory()
-    this.toneSlots = Array.from(
-      { length: TONE_SLOT_COUNT },
-      () => new ToneSlot()
-    )
     this.detection = new GainDetectionState()
     this.syntax = new ChannelSyntaxState()
     this.scaleFactorEncode = new ScaleFactorEncodeState()
@@ -337,11 +331,6 @@ export class EncodeChannelState {
     const currentGainRecords = this.currentGainRecords
     this.currentGainRecords = this.previousGainRecords
     this.previousGainRecords = currentGainRecords
-    const oldest = this.toneSlots[0]
-    for (let slot = 0; slot < TONE_SLOT_COUNT - 1; slot++) {
-      this.toneSlots[slot] = this.toneSlots[slot + 1]
-    }
-    this.toneSlots[TONE_SLOT_COUNT - 1] = oldest
   }
 
   /**
@@ -357,9 +346,6 @@ export class EncodeChannelState {
     this.currentScaleHistory.copyTo(destination.currentScaleHistory)
     this.previousScaleHistory.copyTo(destination.previousScaleHistory)
     this.intensityHistory.copyTo(destination.intensityHistory)
-    for (let slot = 0; slot < TONE_SLOT_COUNT; slot++) {
-      this.toneSlots[slot].copyTo(destination.toneSlots[slot])
-    }
     this.detection.copyTo(destination.detection)
     this.syntax.copyTo(destination.syntax)
     this.scaleFactorEncode.copyTo(destination.scaleFactorEncode)
@@ -452,10 +438,6 @@ export class EncoderFrameState extends EncoderStateImage {
       () => new GainCodingPlan()
     )
     this.scaleFactorPlan = new ScaleFactorCodingPlan()
-    this.tonePlans = Array.from(
-      { length: MAX_CODING_UNITS },
-      () => new ToneCodingPlan()
-    )
     this.wordLengthPricingWorkspace = new WordLengthPricingWorkspace()
     this.wordLengthTransactions = Array.from(
       { length: MAX_CODING_UNITS },
@@ -475,8 +457,7 @@ export class EncoderFrameState extends EncoderStateImage {
         this.wordLengthTransactions[unit],
         this.scaleFactorPlan,
         this.codeTableTransactions[unit],
-        this.gainPlans[unit],
-        this.tonePlans[unit]
+        this.gainPlans[unit]
       )
     }
     this.allocationTransactionViews = createPrefixViews(
@@ -496,7 +477,6 @@ class EncodeAllocationCheckpointChannel {
     this.currentScaleHistory = new EncodeScaleHistory()
     this.syntax = new ChannelSyntaxState()
     this.scaleFactorEncode = new ScaleFactorEncodeState()
-    this.toneSlot = new ToneSlot()
   }
 
   /**
@@ -508,7 +488,6 @@ class EncodeAllocationCheckpointChannel {
     source.currentScaleHistory.copyTo(this.currentScaleHistory)
     source.syntax.copyTo(this.syntax)
     source.scaleFactorEncode.copyTo(this.scaleFactorEncode)
-    source.toneSlots[0].copyTo(this.toneSlot)
   }
 
   /**
@@ -520,7 +499,6 @@ class EncodeAllocationCheckpointChannel {
     this.currentScaleHistory.copyTo(destination.currentScaleHistory)
     this.syntax.copyTo(destination.syntax)
     this.scaleFactorEncode.copyTo(destination.scaleFactorEncode)
-    this.toneSlot.copyTo(destination.toneSlots[0])
   }
 }
 
@@ -657,7 +635,6 @@ export function bindEncoderChannelStates(
       channel.sharedIndex = unit
       channel.primaryChannelOrdinal = 0
       channel.detection.energyRatio.fill(GAIN_HISTORY_INITIAL_VALUE)
-      for (const slot of channel.toneSlots) slot.active = true
       boundChannels++
     }
   }

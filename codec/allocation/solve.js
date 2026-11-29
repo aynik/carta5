@@ -98,8 +98,7 @@ function createUnitAllocator(context, unit) {
     const transaction = encoder.frame.allocationTransactions[unit].beginAttempt(
       channelCount,
       coreMode,
-      budget,
-      encoder.scratch.toneSwapGates[unit].beginFrame()
+      budget
     )
     for (let ordinal = 0; ordinal < channelCount; ordinal++) {
       const channel = channels.at(ordinal)

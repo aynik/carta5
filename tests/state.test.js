@@ -49,12 +49,6 @@ import { ScaleFactorCodingPlan } from '../codec/state/scale-factor.js'
 import { configureCodingUnitChannels } from '../codec/state/shared.js'
 import { SpectrumSyntaxScratch } from '../codec/state/spectrum/syntax.js'
 import {
-  ToneAnalysisScratch,
-  ToneCodingPlan,
-  ToneDetectionScratch,
-  ToneSwapGate,
-} from '../codec/state/tone.js'
-import {
   MdctScratch,
   QmfScratch,
   SpectralReconstructionScratch,
@@ -127,9 +121,6 @@ describe('ATRAC3plus shared topology', () => {
       [3, 0, 0],
     ])
     expect(pool.encoder.state.channelBlocks[4].detection.energyRatio[7]).toBe(1)
-    expect(
-      pool.encoder.state.channelBlocks[4].toneSlots.every((slot) => slot.active)
-    ).toBe(true)
   })
 
   it('initializes complete stream topology and immutable coding-unit policy', () => {
@@ -235,8 +226,6 @@ describe('ATRAC3plus persistent state', () => {
     const stagedPresence = staged.sharedCodingUnits[0].presenceFlags[1]
     const stagedWordLengths = staged.channelBlocks[0].syntax.wordLengths
     const stagedPoints = staged.channelBlocks[0].detection.bands[3].points.index
-    const stagedToneEntries =
-      staged.channelBlocks[0].toneSlots[2].records[5].phaseBases
     const stagedGainLocations =
       staged.channelBlocks[0].currentGainRecords[4].locations
 
@@ -252,8 +241,6 @@ describe('ATRAC3plus persistent state', () => {
     channel.intensityHistory.setCorrelation(2, 9, -0.5)
     channel.detection.bands[3].points.index[65] = 27
     channel.detection.bands[3].scaleHistory[17] = 2.5
-    channel.toneSlots[2].active = true
-    channel.toneSlots[2].records[5].phaseBases[3] = 19
     channel.scaleFactorEncode.mode2Values[100] = 41
     channel.currentGainRecords[4].entries = 1
     channel.currentGainRecords[4].locations[0] = 12
@@ -274,9 +261,6 @@ describe('ATRAC3plus persistent state', () => {
     expect(staged.channelBlocks[0].detection.bands[3].points.index).toBe(
       stagedPoints
     )
-    expect(staged.channelBlocks[0].toneSlots[2].records[5].phaseBases).toBe(
-      stagedToneEntries
-    )
     expect(staged.channelBlocks[0].currentGainRecords[4].locations).toBe(
       stagedGainLocations
     )
@@ -285,7 +269,6 @@ describe('ATRAC3plus persistent state', () => {
       -0.5
     )
     expect(stagedPoints[65]).toBe(27)
-    expect(stagedToneEntries[3]).toBe(19)
     expect(staged.channelBlocks[0].scaleFactorEncode.mode2Values[100]).toBe(41)
     expect(stagedGainLocations[0]).toBe(12)
 
@@ -365,14 +348,11 @@ describe('ATRAC3plus persistent state', () => {
     channel.syntax.wordLengths[4] = 5
     channel.scaleFactorEncode.mode2Values[7] = 19
     channel.quantizedSpectrum[8] = -27
-    channel.toneSlots[0].active = true
-    channel.toneSlots[0].records[2].phaseBases[1] = 13
     channel.analysis.tail[0] = 1.5
     channel.previousScaleHistory.scaleFactors[3] = 17
     channel.intensityHistory.intensityBandLimit = 9
     channel.detection.energySum[0] = 2.5
     channel.currentGainRecords[0].entries = 1
-    channel.toneSlots[1].active = true
 
     checkpoint.capture(staged, topology)
     staged.sharedCodingUnits[0].scaleFactorCount = 0
@@ -380,14 +360,11 @@ describe('ATRAC3plus persistent state', () => {
     channel.syntax.wordLengths[4] = 0
     channel.scaleFactorEncode.mode2Values[7] = 0
     channel.quantizedSpectrum[8] = 0
-    channel.toneSlots[0].active = false
-    channel.toneSlots[0].records[2].phaseBases[1] = 0
     channel.analysis.tail[0] = 4.5
     channel.previousScaleHistory.scaleFactors[3] = 22
     channel.intensityHistory.intensityBandLimit = 12
     channel.detection.energySum[0] = 6.5
     channel.currentGainRecords[0].entries = 2
-    channel.toneSlots[1].active = false
 
     checkpoint.restore(staged, topology)
 
@@ -400,14 +377,11 @@ describe('ATRAC3plus persistent state', () => {
     expect(channel.syntax.wordLengths[4]).toBe(5)
     expect(channel.scaleFactorEncode.mode2Values[7]).toBe(19)
     expect(channel.quantizedSpectrum[8]).toBe(0)
-    expect(channel.toneSlots[0].active).toBe(true)
-    expect(channel.toneSlots[0].records[2].phaseBases[1]).toBe(13)
     expect(channel.analysis.tail[0]).toBe(4.5)
     expect(channel.previousScaleHistory.scaleFactors[3]).toBe(22)
     expect(channel.intensityHistory.intensityBandLimit).toBe(12)
     expect(channel.detection.energySum[0]).toBe(6.5)
     expect(channel.currentGainRecords[0].entries).toBe(2)
-    expect(channel.toneSlots[1].active).toBe(false)
     expect(() =>
       checkpoint.restore(staged, { channelCount: 1, codingUnitCount: 1 })
     ).toThrow('geometry changed')
@@ -419,7 +393,6 @@ describe('ATRAC3plus persistent state', () => {
     const previousScale = channel.previousScaleHistory
     const currentGain = channel.currentGainRecords
     const previousGain = channel.previousGainRecords
-    const toneSlots = [...channel.toneSlots]
     currentScale.scales[0] = 2
     currentGain[0].entries = 1
     channel.intensityHistory.setCorrelation(4, 3, 8)
@@ -432,13 +405,6 @@ describe('ATRAC3plus persistent state', () => {
     expect(channel.currentGainRecords).toBe(previousGain)
     expect(channel.previousGainRecords).toBe(currentGain)
     expect(channel.previousGainRecords[0].entries).toBe(1)
-    expect(channel.toneSlots).toEqual([
-      toneSlots[1],
-      toneSlots[2],
-      toneSlots[3],
-      toneSlots[4],
-      toneSlots[0],
-    ])
     expect(channel.intensityHistory.correlation(3, 3)).toBe(8)
     expect(channel.intensityHistory.correlation(4, 3)).toBe(0)
   })
@@ -516,21 +482,6 @@ describe('ATRAC3plus persistent state', () => {
     expect(pool.encoder.frame.scaleFactorPlan).toBeInstanceOf(
       ScaleFactorCodingPlan
     )
-    expect(pool.encoder.frame.tonePlans).toHaveLength(MAX_CODING_UNITS)
-    expect(
-      pool.encoder.frame.tonePlans.every(
-        (plan) => plan instanceof ToneCodingPlan
-      )
-    ).toBe(true)
-    expect(pool.encoder.scratch.toneSwapGates).toHaveLength(MAX_CODING_UNITS)
-    expect(
-      pool.encoder.scratch.toneSwapGates.every(
-        (gate) => gate instanceof ToneSwapGate
-      )
-    ).toBe(true)
-    expect(pool.encoder.scratch.toneSwapGates[0].temporary).not.toBe(
-      pool.encoder.scratch.toneSwapGates[1].temporary
-    )
     expect(pool.encoder.scratch.spectrumSyntax).toBeInstanceOf(
       SpectrumSyntaxScratch
     )
@@ -553,10 +504,6 @@ describe('ATRAC3plus persistent state', () => {
       LowRateGainScratch
     )
     expect(pool.encoder.scratch.intensity).toBeInstanceOf(IntensityScratch)
-    expect(pool.encoder.scratch.tone.detection).toBeInstanceOf(
-      ToneDetectionScratch
-    )
-    expect(pool.encoder.scratch.tone).toBeInstanceOf(ToneAnalysisScratch)
     expect(pool.encoder.frame.wordLengthTransactions).toHaveLength(
       MAX_CODING_UNITS
     )
@@ -609,11 +556,8 @@ describe('ATRAC3plus persistent state', () => {
     expect(pool.encoder.scratch.packedFrame.length).toBeGreaterThan(4464)
     expect(pool.encoder.scratch.qmf).toBeInstanceOf(QmfScratch)
     expect(pool.encoder.scratch.mdct).toBeInstanceOf(MdctScratch)
-    expect(pool.encoder.scratch.tone.synthesis).toBeInstanceOf(
+    expect(pool.decoder.scratch.toneSynthesis).toBeInstanceOf(
       ToneSynthesisScratch
-    )
-    expect(pool.encoder.scratch.tone.detection.dftWork).toBeInstanceOf(
-      Float32Array
     )
     expect(pool.encoder.scratch.mdct.buffers[128]).toHaveLength(128)
     expect(pool.encoder.scratch.mdct.spectrum).toHaveLength(128)

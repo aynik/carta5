@@ -47,17 +47,6 @@ export function channelsForCodingUnitMode(channelMode) {
 }
 
 /**
- * Apply encoder tone-analysis policy after core-mode selection.
- *
- * @param {number} channelMode Coding-unit channel mode.
- * @param {number} coreMode Selected core mode.
- * @returns {number} One when tone analysis is enabled, otherwise zero.
- */
-export function toneAnalysisEnabled(channelMode, coreMode) {
-  return channelsForCodingUnitMode(channelMode) === 2 && coreMode > 0x16 ? 1 : 0
-}
-
-/**
  * Fill fixed stream-topology storage with derived coding-unit policy.
  *
  * @param {object} profile Immutable maintained profile.
@@ -118,10 +107,6 @@ export function configureCodingUnitProfiles(profile, destination) {
     destination.channelModes[unit] = channelMode
     destination.quantizationUnitCounts[unit] = quantizationUnitCount
     destination.coreModes[unit] = coreMode
-    destination.toneAnalysisEnabled[unit] = toneAnalysisEnabled(
-      channelMode,
-      coreMode
-    )
     destination.budgetBits[unit] = budgetBits
   }
   destination.length = layout.length
