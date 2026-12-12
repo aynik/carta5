@@ -1639,7 +1639,7 @@ const WORD_LENGTH_SYMBOL_ERROR = 'ATRAC3plus word-length symbol is not packable'
  *
  * @param {number} codebook
  * @param {number} symbol
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  */
 function writeCanonical(codebook, symbol, sink) {
   writeCanonicalSymbolOrThrow(
@@ -1657,7 +1657,7 @@ function writeCanonical(codebook, symbol, sink) {
  * @param {number} channelOrdinal
  * @param {number} bandLimit
  * @param {boolean} zeroCountIsFull
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  */
 function packTail(plan, channelOrdinal, bandLimit, zeroCountIsFull, sink) {
   sink.write(plan.tailMode, 2)
@@ -1689,7 +1689,7 @@ function encodedCurveValue(values, channelOrdinal, delta, band) {
  * @param {ArrayLike<number>} values
  * @param {number} bandLimit
  * @param {WordLengthCodingPlan} plan
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  */
 function packCurve(values, bandLimit, plan, sink) {
   sink.write(plan.delta, 2)
@@ -1719,7 +1719,7 @@ function packCurve(values, bandLimit, plan, sink) {
  * @param {ArrayLike<number>} values
  * @param {number} bandLimit
  * @param {WordLengthCodingPlan} plan
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  */
 function packShape(values, bandLimit, plan, sink) {
   packTail(plan, 0, bandLimit, false, sink)
@@ -1778,7 +1778,7 @@ function packShape(values, bandLimit, plan, sink) {
  * @param {number} channelOrdinal
  * @param {number} bandLimit
  * @param {WordLengthCodingPlan} plan
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  */
 function packDelta(values, channelOrdinal, bandLimit, plan, sink) {
   sink.write(plan.delta, 2)
@@ -1808,7 +1808,7 @@ function packDelta(values, channelOrdinal, bandLimit, plan, sink) {
  * @param {ArrayLike<number>} baseValues
  * @param {number} bandLimit
  * @param {WordLengthCodingPlan} plan
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  */
 function packChannel(values, baseValues, bandLimit, plan, sink) {
   packTail(plan, 1, bandLimit, false, sink)
@@ -1846,7 +1846,7 @@ function packChannel(values, baseValues, bandLimit, plan, sink) {
  * @param {EncodeChannelState[]} blocks
  * @param {number} bandLimit
  * @param {WordLengthCodingPlan[]} plans
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  */
 function packWordLengthPlans(blocks, bandLimit, plans, sink) {
   const primaryValues = blocks[0].syntax.wordLengths
@@ -1884,7 +1884,7 @@ function packWordLengthPlans(blocks, bandLimit, plans, sink) {
  *
  * @param {EncodeChannelState[]} blocks
  * @param {WordLengthAccountingTransaction} transaction
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  */
 function validatePackRequest(blocks, transaction, sink) {
   validateCodingUnitChannels(blocks, 'word lengths')
@@ -1903,7 +1903,7 @@ function validatePackRequest(blocks, transaction, sink) {
  *
  * @param {EncodeChannelState[]} blocks All frame channel blocks.
  * @param {WordLengthAccountingTransaction} transaction Accepted transaction.
- * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
+ * @param {BitWriter} sink Bit sink exposing `write(value, bits)`.
  * @returns {void}
  */
 export function packWordLengthSection(blocks, transaction, sink) {

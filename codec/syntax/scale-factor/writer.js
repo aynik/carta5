@@ -673,7 +673,7 @@ export function planScaleFactorSection(blocks, shared, destination) {
  * @param {ArrayLike<number>[]} codebooks
  * @param {number} codebook
  * @param {number} symbol
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  */
 function writeCanonical(codebooks, codebook, symbol, sink) {
   if (!writeCanonicalSymbol(codebooks[codebook], symbol, sink)) {
@@ -689,7 +689,7 @@ function writeCanonical(codebooks, codebook, symbol, sink) {
  * @param {number} count
  * @param {ScaleFactorEncodeState} encode
  * @param {number} shape
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  */
 function packRangePayload(values, offset, count, encode, shape, sink) {
   const lead = encode.lead
@@ -711,7 +711,7 @@ function packRangePayload(values, offset, count, encode, shape, sink) {
  * @param {EncodeChannelState} block
  * @param {number} count
  * @param {number} mode
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  */
 function packPrimary(block, count, mode, sink) {
   const encode = block.scaleFactorEncode
@@ -775,7 +775,7 @@ function packPrimary(block, count, mode, sink) {
  * @param {EncodeChannelState} primary
  * @param {number} count
  * @param {number} mode
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  */
 function packSecondary(block, primary, count, mode, sink) {
   if (mode !== 1 && mode !== 2) return
@@ -806,7 +806,7 @@ function packSecondary(block, primary, count, mode, sink) {
  *
  * @param {EncodeChannelState[]} blocks All frame channel blocks.
  * @param {number} count Active scale-factor band count.
- * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
+ * @param {BitWriter} sink Bit sink exposing `write(value, bits)`.
  * @returns {void}
  */
 export function packScaleFactorSection(blocks, count, sink) {

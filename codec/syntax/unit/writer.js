@@ -49,7 +49,7 @@ function validateTransaction(transaction, shared) {
  * Emit both shared stereo presence planes in their required reverse header order.
  *
  * @param {SharedState} shared
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  */
 function packStereoPresence(shared, sink) {
   const count = shared.mapCount
@@ -73,7 +73,7 @@ function packStereoPresence(shared, sink) {
  * @param {CodingUnitAllocationTransaction} transaction Selected transaction.
  * @param {SharedState} shared Detached shared coding-unit state.
  * @param {SpectrumSyntaxScratch} scratch Reusable spectrum syntax work.
- * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
+ * @param {BitWriter} sink Bit sink exposing `write(value, bits)`.
  * @returns {number} Exact written bit length.
  */
 export function packCodingUnit(transaction, shared, scratch, sink) {

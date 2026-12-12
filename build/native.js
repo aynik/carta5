@@ -1400,6 +1400,8 @@ const classFields = new Map()
 const classParents = new Map()
 const nativeStableClasses = new Set()
 const nativeClassFieldOrders = new Map()
+const nativeDevirtualizedMethods = new Map()
+const moduleImports = new Map()
 const documentedClassFields = new Map()
 const classSources = new Map()
 const plainObjectClasses = new Set()
@@ -1764,6 +1766,148 @@ function documentedFields(name, scope) {
   return (
     program.nativeTypes?.get(valueType)?.fields || classFields.get(classKey)
   )
+}
+
+/** Check whether module `start` already transitively imports `target`. */
+function moduleReaches(start, target, visited = new Set()) {
+  if (start === target) return true
+  if (visited.has(start)) return false
+  visited.add(start)
+  for (const next of moduleImports.get(start) || []) {
+    if (moduleReaches(next, target, visited)) return true
+  }
+  return false
+}
+
+/** Check whether a class method can be hoisted safely into a direct function. */
+function canDevirtualizeMethod(methodPath, isStatic) {
+  const node = methodPath.node
+  if (node.kind !== 'method' || node.computed || node.async || node.generator)
+    return false
+  if (
+    !node.params.every(
+      (param) =>
+        t.isIdentifier(param) ||
+        (t.isAssignmentPattern(param) && t.isIdentifier(param.left))
+    )
+  )
+    return false
+  let unsafe = false
+  methodPath.get('body').traverse({
+    Super() {
+      unsafe = true
+    },
+    Function(inner) {
+      if (!inner.isArrowFunctionExpression()) inner.skip()
+    },
+    Class(inner) {
+      inner.skip()
+    },
+    ThisExpression() {
+      if (isStatic) unsafe = true
+    },
+    Identifier(inner) {
+      if (inner.node.name === 'arguments' && inner.isReferencedIdentifier())
+        unsafe = true
+    },
+  })
+  return !unsafe
+}
+
+/** Rewrite bare `return;` statements to `return 0;` in void hoisted methods. */
+function rewriteVoidReturns(node) {
+  if (!node || typeof node !== 'object') return
+  if (
+    t.isFunctionDeclaration(node) ||
+    t.isFunctionExpression(node) ||
+    t.isArrowFunctionExpression(node) ||
+    t.isObjectMethod(node) ||
+    t.isClassMethod(node) ||
+    t.isClassPrivateMethod(node) ||
+    t.isClassDeclaration(node) ||
+    t.isClassExpression(node)
+  )
+    return
+  if (t.isReturnStatement(node) && !node.argument) {
+    node.argument = t.numericLiteral(0)
+    return
+  }
+  for (const key of t.VISITOR_KEYS[node.type] || []) {
+    const child = node[key]
+    if (Array.isArray(child)) {
+      for (const item of child) rewriteVoidReturns(item)
+    } else {
+      rewriteVoidReturns(child)
+    }
+  }
+}
+
+/** Check whether a method body only returns void (no `return <expr>`). */
+function isVoidMethodBody(bodyPath) {
+  let hasValueReturn = false
+  bodyPath.traverse({
+    Function(inner) {
+      inner.skip()
+    },
+    Class(inner) {
+      inner.skip()
+    },
+    ReturnStatement(inner) {
+      if (inner.node.argument) hasValueReturn = true
+    },
+  })
+  return !hasValueReturn
+}
+
+/** Rewrite lexical `this` expressions inside a hoisted method body. */
+function rewriteMethodThis(node, selfName) {
+  if (!node || typeof node !== 'object') return
+  if (
+    t.isFunctionDeclaration(node) ||
+    t.isFunctionExpression(node) ||
+    t.isObjectMethod(node) ||
+    t.isClassMethod(node) ||
+    t.isClassPrivateMethod(node) ||
+    t.isClassDeclaration(node) ||
+    t.isClassExpression(node)
+  )
+    return
+  for (const key of t.VISITOR_KEYS[node.type] || []) {
+    const child = node[key]
+    if (Array.isArray(child)) {
+      for (let i = 0; i < child.length; i++) {
+        if (t.isThisExpression(child[i])) child[i] = t.identifier(selfName)
+        else rewriteMethodThis(child[i], selfName)
+      }
+    } else if (t.isThisExpression(child)) {
+      node[key] = t.identifier(selfName)
+    } else {
+      rewriteMethodThis(child, selfName)
+    }
+  }
+}
+
+/** Resolve an identifier binding to its declaring class key (`file\0ClassName`). */
+function resolveStaticClassKey(identifier, scope) {
+  const binding = scope.getBinding(identifier.name)
+  if (!binding) return null
+  if (binding.path.isClassDeclaration()) {
+    const source = binding.scope.getProgramParent().nativeSource
+    return source ? source + '\0' + binding.path.node.id.name : null
+  }
+  if (binding.kind === 'module') {
+    const declaration = binding.path.parentPath.node
+    const imported = binding.path.node.imported?.name
+    const source = scope.getProgramParent().nativeSource
+    if (imported && source && t.isImportDeclaration(declaration)) {
+      return (
+        path.resolve(path.dirname(source), declaration.source.value) +
+        '\0' +
+        imported
+      )
+    }
+  }
+  return null
 }
 
 /** Identify the class that owns a lexical `this`, keeping module names separate. */
@@ -2587,6 +2731,17 @@ function collectNumericFields(directory) {
             Program(p, state) {
               collectDocumentedTypes(p, state)
             },
+            ImportDeclaration(p) {
+              if (!p.node.source.value.startsWith('.')) return
+              let deps = moduleImports.get(filename)
+              if (!deps) {
+                deps = new Set()
+                moduleImports.set(filename, deps)
+              }
+              deps.add(
+                path.resolve(path.dirname(filename), p.node.source.value)
+              )
+            },
             Class(p) {
               if (!p.node.id) return
               const key =
@@ -2621,25 +2776,51 @@ function collectNumericFields(directory) {
               nativeClassFieldOrders.set(key, classInitializationOrder(p.node))
               if (!p.node.superClass) plainObjectClasses.add(key)
               if (!classFields.has(key)) classFields.set(key, new Map())
+              classFields.get(key).nativeClassKey = key
               const methods = new Map()
+              const devirtualized = new Map()
               for (const method of p.get('body.body')) {
                 if (
                   !method.isClassMethod({ kind: 'method' }) ||
-                  method.node.static ||
                   method.node.computed
                 )
                   continue
+                const methodName = method.node.key.name
+                if (method.node.static) {
+                  if (canDevirtualizeMethod(method, true)) {
+                    devirtualized.set(methodName, {
+                      exportedName:
+                        '__nativeStatic_' + p.node.id.name + '_' + methodName,
+                      sourceFile: filename,
+                      isStatic: true,
+                    })
+                  }
+                  continue
+                }
                 const returned = documentedTags(method).find(
                   (tag) => tag.kind === 'returns'
                 )
                 methods.set(
-                  method.node.key.name,
+                  methodName,
                   returned
                     ? resolveDocumentedType(returned.type, method.scope)
                     : null
                 )
+                if (
+                  nativeStableClasses.has(key) &&
+                  canDevirtualizeMethod(method, false)
+                ) {
+                  devirtualized.set(methodName, {
+                    exportedName:
+                      '__nativeMethod_' + p.node.id.name + '_' + methodName,
+                    sourceFile: filename,
+                    isStatic: false,
+                  })
+                }
               }
               classFields.get(key).nativeMethodReturns = methods
+              if (devirtualized.size)
+                nativeDevirtualizedMethods.set(key, devirtualized)
               const fields = documentedTags(p).filter(
                 (tag) => tag.kind === 'property'
               )
@@ -2810,10 +2991,16 @@ function capturedBinding(binding) {
  */
 function annotateNativeFunction(p) {
   p.node.async = false
+  if (p.node.nativeSelfClassKey) {
+    const selfBinding = p.scope.getBinding('__porfSelf')
+    const selfFields = classFields.get(p.node.nativeSelfClassKey)
+    if (selfBinding && selfFields) selfBinding.nativeFields = selfFields
+  }
   const tags = documentedTags(p)
   const returned = tags.find((tag) => tag.kind === 'returns')
-  const annotation =
-    returned && documentedType(resolveDocumentedType(returned.type, p.scope))
+  const annotation = p.node.nativeVoidReturn
+    ? documentedType('i32')
+    : returned && documentedType(resolveDocumentedType(returned.type, p.scope))
   if (annotation) p.node.returnType = t.tsTypeAnnotation(annotation)
   const bitcast = tags.find((tag) => tag.kind === 'nativeBitcast')
   if (bitcast) {
@@ -2992,6 +3179,7 @@ function annotateNativeVariable(p) {
   }
   if (!t.isIdentifier(p.node.id)) return
   const binding = p.scope.getBinding(p.node.id.name)
+  if (!binding) return
   if (binding.constant) {
     const fields = nativeObjectFields(p.node.init, p.scope)
     if (fields?.size) binding.nativeFields = fields
@@ -3154,8 +3342,32 @@ function nativeCast(expression, type) {
  */
 function transformForNative(source, relative) {
   let numericLoads = false
+  const currentFile = path.join(root, relative)
+  const devirtualizedImports = new Map()
+  const canImportDevirtualized = (entry) => {
+    if (entry.sourceFile === currentFile) return true
+    if (moduleReaches(entry.sourceFile, currentFile)) return false
+    let deps = moduleImports.get(currentFile)
+    if (!deps) {
+      deps = new Set()
+      moduleImports.set(currentFile, deps)
+    }
+    deps.add(entry.sourceFile)
+    return true
+  }
+  const devirtualizedCallee = (entry) => {
+    if (entry.sourceFile === currentFile)
+      return t.identifier(entry.exportedName)
+    let imports = devirtualizedImports.get(entry.sourceFile)
+    if (!imports) {
+      imports = new Set()
+      devirtualizedImports.set(entry.sourceFile, imports)
+    }
+    imports.add(entry.exportedName)
+    return t.identifier(entry.exportedName)
+  }
   return transformSync(source, {
-    filename: path.join(root, relative),
+    filename: currentFile,
     babelrc: false,
     configFile: false,
     plugins: [
@@ -3239,6 +3451,21 @@ function transformForNative(source, relative) {
                 )
                   declaration.remove()
               }
+              for (const [sourceFile, names] of devirtualizedImports) {
+                let spec = path
+                  .relative(path.dirname(currentFile), sourceFile)
+                  .split(path.sep)
+                  .join('/')
+                if (!spec.startsWith('.')) spec = './' + spec
+                p.node.body.unshift(
+                  t.importDeclaration(
+                    [...names].map((name) =>
+                      t.importSpecifier(t.identifier(name), t.identifier(name))
+                    ),
+                    t.stringLiteral(spec)
+                  )
+                )
+              }
               if (numericLoads) {
                 const importNames = [
                   ...nativeHelpers.map((definition) => definition.name),
@@ -3254,6 +3481,70 @@ function transformForNative(source, relative) {
                     )
                   )
                 )
+              }
+            },
+          },
+          ClassDeclaration: {
+            enter(p) {
+              if (!p.node.id) return
+              const key = currentFile + '\0' + p.node.id.name
+              const methods = nativeDevirtualizedMethods.get(key)
+              if (!methods?.size) return
+              const hoistedDeclarations = []
+              for (const method of p.get('body.body')) {
+                if (
+                  !method.isClassMethod({ kind: 'method' }) ||
+                  method.node.computed
+                )
+                  continue
+                const entry = methods.get(method.node.key.name)
+                if (!entry || Boolean(method.node.static) !== entry.isStatic)
+                  continue
+                const clonedParams = method.node.params.map((param) =>
+                  t.cloneNode(param, true)
+                )
+                const clonedBody = t.cloneNode(method.node.body, true)
+                if (!entry.isStatic) {
+                  clonedParams.unshift(t.identifier('__porfSelf'))
+                  rewriteMethodThis(clonedBody, '__porfSelf')
+                }
+                const isVoid = isVoidMethodBody(method.get('body'))
+                if (isVoid) {
+                  rewriteVoidReturns(clonedBody)
+                  clonedBody.body.push(t.returnStatement(t.numericLiteral(0)))
+                }
+                const hoisted = t.functionDeclaration(
+                  t.identifier(entry.exportedName),
+                  clonedParams,
+                  clonedBody
+                )
+                hoisted.leadingComments = method.node.leadingComments
+                if (isVoid) hoisted.nativeVoidReturn = true
+                if (!entry.isStatic) hoisted.nativeSelfClassKey = key
+                hoistedDeclarations.push(t.exportNamedDeclaration(hoisted))
+                const forwardArgs = method.node.params.map((param) =>
+                  t.identifier(
+                    t.isAssignmentPattern(param) ? param.left.name : param.name
+                  )
+                )
+                if (!entry.isStatic) forwardArgs.unshift(t.thisExpression())
+                const delegateCall = t.callExpression(
+                  t.identifier(entry.exportedName),
+                  forwardArgs
+                )
+                method.node.body = t.blockStatement([
+                  isVoid
+                    ? t.expressionStatement(delegateCall)
+                    : t.returnStatement(delegateCall),
+                ])
+                method.node.leadingComments = null
+              }
+              if (hoistedDeclarations.length) {
+                const anchor = p.parentPath.isExportNamedDeclaration()
+                  ? p.parentPath
+                  : p
+                const inserted = anchor.insertAfter(hoistedDeclarations)
+                for (const decl of inserted) p.scope.registerDeclaration(decl)
               }
             },
           },
@@ -4256,6 +4547,55 @@ function transformForNative(source, relative) {
               }
               if (
                 t.isMemberExpression(p.node.callee) &&
+                !p.node.callee.computed &&
+                t.isIdentifier(p.node.callee.property) &&
+                !t.isSuper(p.node.callee.object)
+              ) {
+                const methodName = p.node.callee.property.name
+                if (t.isIdentifier(p.node.callee.object)) {
+                  const staticClassKey = resolveStaticClassKey(
+                    p.node.callee.object,
+                    p.scope
+                  )
+                  const staticEntry =
+                    staticClassKey &&
+                    nativeDevirtualizedMethods
+                      .get(staticClassKey)
+                      ?.get(methodName)
+                  if (
+                    staticEntry?.isStatic &&
+                    canImportDevirtualized(staticEntry)
+                  ) {
+                    p.node.callee = devirtualizedCallee(staticEntry)
+                    return
+                  }
+                }
+                const receiverFields = nativeObjectFields(
+                  p.node.callee.object,
+                  p.scope
+                )
+                const instanceClassKey = receiverFields?.nativeClassKey
+                const instanceEntry =
+                  instanceClassKey &&
+                  nativeDevirtualizedMethods
+                    .get(instanceClassKey)
+                    ?.get(methodName)
+                if (
+                  instanceEntry &&
+                  !instanceEntry.isStatic &&
+                  canImportDevirtualized(instanceEntry)
+                ) {
+                  p.replaceWith(
+                    t.callExpression(devirtualizedCallee(instanceEntry), [
+                      p.node.callee.object,
+                      ...p.node.arguments,
+                    ])
+                  )
+                  return
+                }
+              }
+              if (
+                t.isMemberExpression(p.node.callee) &&
                 t.isIdentifier(p.node.callee.object, { name: 'Math' }) &&
                 ['min', 'max'].includes(p.node.callee.property.name) &&
                 p.node.arguments.length >= 2 &&
@@ -4371,7 +4711,7 @@ for (const [key, fields] of classFields) {
     fields.nativeMethodReturns.set(name, qualifyDocumentedType(type, source))
 }
 
-/** Inherit types after qualification without assuming a subclass's field layout. */
+/** Inherit types after qualification; inherit layout when subclass adds no fields. */
 function inheritClassFields(key, visited = new Set()) {
   const fields = classFields.get(key)
   if (!fields || visited.has(key)) return fields
@@ -4384,7 +4724,22 @@ function inheritClassFields(key, visited = new Set()) {
     if (!fields.nativeMethodReturns.has(name))
       fields.nativeMethodReturns.set(name, type)
   }
+  if (
+    nativeStableClasses.has(key) &&
+    !fields.nativeOffsets &&
+    nativeClassFieldOrders.get(key)?.length === 0 &&
+    parent?.nativeOffsets
+  ) {
+    fields.nativeOffsets = new Map(parent.nativeOffsets)
+  }
   return fields
+}
+const parentClassKeys = new Set(classParents.values())
+for (const [key, methods] of nativeDevirtualizedMethods) {
+  if (!parentClassKeys.has(key)) continue
+  for (const [name, entry] of methods) {
+    if (!entry.isStatic) methods.delete(name)
+  }
 }
 for (const key of classFields.keys()) inheritClassFields(key)
 for (const directory of codec.sources) stage(directory)

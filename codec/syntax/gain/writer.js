@@ -26,7 +26,7 @@ import { GainCodingPlan } from '../../state/gain/coding.js'
  *
  * @param {Uint8Array} table
  * @param {number} symbol
- * @param {BitWriter|BitCounter|null} sink
+ * @param {BitWriter|null} sink
  * @param {string} field
  * @returns {number}
  */
@@ -49,7 +49,7 @@ function emitGainCanonical(table, symbol, sink, field) {
  *
  * @param {boolean} delta
  * @param {number} symbol
- * @param {BitWriter|BitCounter|null} sink
+ * @param {BitWriter|null} sink
  * @returns {number}
  */
 function emitPointCountSymbol(delta, symbol, sink) {
@@ -68,7 +68,7 @@ function emitPointCountSymbol(delta, symbol, sink) {
  *
  * @param {number} codebook
  * @param {number} symbol
- * @param {BitWriter|BitCounter|null} sink
+ * @param {BitWriter|null} sink
  * @returns {number}
  */
 function emitLevelSymbol(codebook, symbol, sink) {
@@ -80,7 +80,7 @@ function emitLevelSymbol(codebook, symbol, sink) {
  *
  * @param {number} codebook
  * @param {number} symbol
- * @param {BitWriter|BitCounter|null} sink
+ * @param {BitWriter|null} sink
  * @returns {number}
  */
 function emitLocationSymbol(codebook, symbol, sink) {
@@ -288,7 +288,7 @@ function recordsHaveEqualLocationPrefixes(channel, base) {
  * @param {number} role
  * @param {number} mode
  * @param {number} coreMode
- * @param {BitWriter|BitCounter|null} sink
+ * @param {BitWriter|null} sink
  * @returns {number}
  */
 function emitPointCounts(channel, base, role, mode, coreMode, sink) {
@@ -396,7 +396,7 @@ function emitPointCounts(channel, base, role, mode, coreMode, sink) {
  * Measure or emit one record's absolute first level and wrapped intra-record level deltas.
  *
  * @param {object} record
- * @param {BitWriter|BitCounter|null} sink
+ * @param {BitWriter|null} sink
  * @returns {number}
  */
 function emitIntraRecordLevels(record, sink) {
@@ -425,7 +425,7 @@ function emitIntraRecordLevels(record, sink) {
  * @param {GainCodingChannel|null} base
  * @param {number} role
  * @param {number} mode
- * @param {BitWriter|BitCounter|null} sink
+ * @param {BitWriter|null} sink
  * @returns {number}
  */
 function emitLevels(channel, base, role, mode, sink) {
@@ -624,7 +624,7 @@ function ascendingLocationSymbol(previous, current) {
  *
  * @param {object} record
  * @param {number} startEntry
- * @param {BitWriter|BitCounter|null} sink
+ * @param {BitWriter|null} sink
  * @returns {number}
  */
 function emitAscendingRecordLocations(record, startEntry, sink) {
@@ -652,7 +652,7 @@ function emitAscendingRecordLocations(record, startEntry, sink) {
  * Measure or emit one A-family location sequence with attack/release-dependent codebooks.
  *
  * @param {object} record
- * @param {BitWriter|BitCounter|null} sink
+ * @param {BitWriter|null} sink
  * @returns {number}
  */
 function emitAIncrementRecordLocations(record, sink) {
@@ -676,7 +676,7 @@ function emitAIncrementRecordLocations(record, sink) {
  * Measure or emit primary-channel locations predicted from the preceding gain record.
  *
  * @param {GainCodingChannel} channel
- * @param {BitWriter|BitCounter|null} sink
+ * @param {BitWriter|null} sink
  * @returns {number}
  */
 function emitPrimaryPreviousLocations(channel, sink) {
@@ -756,7 +756,7 @@ function prepareLocationRawSpan(channel) {
  *
  * @param {GainCodingChannel} channel
  * @param {GainCodingChannel} base
- * @param {BitWriter|BitCounter|null} sink
+ * @param {BitWriter|null} sink
  * @returns {number}
  */
 function emitSecondaryBaseDeltaLocations(channel, base, sink) {
@@ -819,7 +819,7 @@ function emitSecondaryBaseDeltaLocations(channel, base, sink) {
  *
  * @param {GainCodingChannel} channel
  * @param {GainCodingChannel} base
- * @param {BitWriter|BitCounter|null} sink
+ * @param {BitWriter|null} sink
  * @returns {number}
  */
 function emitSecondaryRecodeLocations(channel, base, sink) {
@@ -860,7 +860,7 @@ function emitSecondaryRecodeLocations(channel, base, sink) {
  * @param {number} role
  * @param {number} mode
  * @param {number} coreMode
- * @param {BitWriter|BitCounter|null} sink
+ * @param {BitWriter|null} sink
  * @returns {number}
  */
 function emitLocations(channel, base, role, mode, coreMode, sink) {
@@ -1062,7 +1062,7 @@ export function selectGainSyntax(sources, recordCount, coreMode, destination) {
  *
  * @param {GainCodingPlan} plan Selected coding-unit plan.
  * @param {number} channelIndex Coding-unit channel ordinal.
- * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
+ * @param {BitWriter} sink Bit sink exposing `write(value, bits)`.
  * @returns {void}
  */
 function packGainChannel(plan, channelIndex, sink) {
@@ -1087,7 +1087,7 @@ function packGainChannel(plan, channelIndex, sink) {
  * Emit every selected gain channel for one coding unit.
  *
  * @param {GainCodingPlan} plan Selected coding-unit plan.
- * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
+ * @param {BitWriter} sink Bit sink exposing `write(value, bits)`.
  * @returns {void}
  */
 export function packGainSection(plan, sink) {

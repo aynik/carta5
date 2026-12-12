@@ -214,7 +214,7 @@ const CODE_TABLE_SYMBOL_ERROR = 'ATRAC3plus code-table symbol is not packable'
  *
  * @param {CodeTableCodingSyntax} syntax
  * @param {number} maxCount
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  * @returns {number}
  */
 function packCountHeader(syntax, maxCount, sink) {
@@ -232,7 +232,7 @@ function packCountHeader(syntax, maxCount, sink) {
  * @param {CodeTableCodingSyntax} syntax
  * @param {number} fixIndex
  * @param {number} maxCount
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  */
 function packChannel(
   values,
@@ -304,7 +304,7 @@ function packChannel(
  *
  * @param {EncodeChannelState[]} blocks All frame channel blocks.
  * @param {CodeTableAccountingTransaction} transaction Accepted transaction.
- * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
+ * @param {BitWriter} sink Bit sink exposing `write(value, bits)`.
  * @returns {void}
  */
 export function packCodeTableSection(blocks, transaction, sink) {

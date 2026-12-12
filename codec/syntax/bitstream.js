@@ -23,40 +23,49 @@ function assertBitCount(bitCount) {
 }
 
 /**
- * Reusable MSB-first writer used by ATRAC syntax objects.
+ * Reusable MSB-first writer and exact bit counter used by ATRAC syntax objects.
  *
+ * @property {Uint8Array|null} buffer Destination bytes, or `null` when counting only.
  * @property {i32} bitPosition Frame-local bit cursor.
- * @property {DataView} view Reusable big-endian word access to the destination bytes.
+ * @property {DataView|null} view Reusable big-endian word access to the destination bytes.
  * @nativeStable Own data descriptors and field order stay fixed after construction.
  */
 export class BitWriter {
   /**
-   * Wrap a destination buffer at an optional initial bit position.
+   * Wrap a destination buffer at an optional initial bit position, or pass
+   * `null` for exact bit accounting without materializing bytes.
    *
-   * @param {Uint8Array} buffer Caller-owned destination bytes.
-   * @param {number} [bitPosition] Initial absolute bit position.
+   * @param {Uint8Array|null} [buffer=null] Caller-owned destination bytes, or `null` to count only.
+   * @param {number} [bitPosition=0] Initial absolute bit position.
    */
-  constructor(buffer, bitPosition = 0) {
+  constructor(buffer = null, bitPosition = 0) {
     this.buffer = buffer
     this.bitPosition = bitPosition
-    this.view = new DataView(
-      buffer.buffer,
-      buffer.byteOffset,
-      buffer.byteLength
-    )
+    this.view =
+      buffer === null
+        ? null
+        : new DataView(buffer.buffer, buffer.byteOffset, buffer.byteLength)
   }
 
   /**
-   * Write one unsigned value in MSB-first order.
+   * Write one unsigned value in MSB-first order, or account for its width.
    *
    * @param {number} value Unsigned low-bit field to write.
    * @param {number} bitCount Field width from zero through 32.
    * @returns {void}
    */
   write(value, bitCount) {
+    const buffer = this.buffer
+    if (buffer === null) {
+      assertBitCount(bitCount)
+      this.bitPosition += bitCount
+      return
+    }
     /** @type {i32} */
     const bitPosition = this.bitPosition
-    writeBitsAt(this, this.buffer, bitPosition, value, bitCount)
+    /** @type {Uint8Array} */
+    const destination = buffer
+    writeBitsAt(this, destination, bitPosition, value, bitCount)
   }
 }
 
@@ -83,32 +92,13 @@ export function writeBitsAt(writer, buffer, bitPosition, value, bitCount) {
 }
 
 /**
- * Destination-free syntax sink used for exact bit accounting.
+ * Create a destination-free BitWriter for exact bit accounting.
  *
- * @property {i32} bitPosition Frame-local bit count.
- * @nativeStable Own data descriptors and field order stay fixed after construction.
+ * @param {number} [bitPosition=0] Initial absolute bit position.
+ * @returns {BitWriter}
  */
-export class BitCounter {
-  /**
-   * Start exact accounting at an optional existing bit position.
-   *
-   * @param {number} [bitPosition] Initial absolute bit position.
-   */
-  constructor(bitPosition = 0) {
-    this.bitPosition = bitPosition
-  }
-
-  /**
-   * Account for one write without materializing destination bytes.
-   *
-   * @param {number} _value Ignored value accepted for writer compatibility.
-   * @param {number} bitCount Field width from zero through 32.
-   * @returns {void}
-   */
-  write(_value, bitCount) {
-    assertBitCount(bitCount)
-    this.bitPosition += bitCount
-  }
+export function BitCounter(bitPosition = 0) {
+  return new BitWriter(null, bitPosition)
 }
 
 /**

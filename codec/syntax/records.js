@@ -24,7 +24,7 @@ export class FrameHeader {
   /**
    * Emit the required zero-valued leading frame bit.
    *
-   * @param {BitWriter|BitCounter} sink
+   * @param {BitWriter} sink
    */
   static pack(sink) {
     sink.write(0, FRAME_HEADER_BITS)
@@ -69,7 +69,7 @@ export function channelCountForFrameTag(tag) {
  * Emit one frame tag through a writer-compatible sink.
  *
  * @param {number} tag Frame tag.
- * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
+ * @param {BitWriter} sink Bit sink exposing `write(value, bits)`.
  * @returns {void}
  */
 export function packFrameTag(tag, sink) {
@@ -104,7 +104,7 @@ export class BlockHeaderSyntax {
   /**
    * Emit the five-bit coded band limit followed by the mute flag.
    *
-   * @param {BitWriter|BitCounter} sink
+   * @param {BitWriter} sink
    */
   pack(sink) {
     sink.write((this.bandLimit - 1) & 0x1f, 5)
@@ -169,7 +169,7 @@ export class PresenceSyntax {
    * Emit the disabled, uniform, or per-subband presence representation selected by this header.
    *
    * @param {number} count
-   * @param {BitWriter|BitCounter} sink
+   * @param {BitWriter} sink
    */
   pack(count, sink) {
     sink.write(this.enabled, 1)
@@ -228,7 +228,7 @@ export class NoiseSyntax {
   /**
    * Emit the presence flag and optional four-bit noise level and table indices.
    *
-   * @param {BitWriter|BitCounter} sink
+   * @param {BitWriter} sink
    */
   pack(sink) {
     sink.write(this.present & 1, 1)

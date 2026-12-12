@@ -105,7 +105,7 @@ function planHeaderArray(
  * @param {i32} ordinal Channel ordinal.
  * @param {i32} count Active band count.
  * @param {i32} mode Location mode (`0` or `1`).
- * @param {BitWriter|BitCounter|null} sink Bit sink, or `null` to price.
+ * @param {BitWriter|null} sink Bit sink, or `null` to price.
  * @returns {i32} Bit width, or `TONE_FORBIDDEN_BITS` when unrepresentable.
  */
 function emitLocations(channelBlocks, plan, ordinal, count, mode, sink) {
@@ -160,7 +160,7 @@ function emitLocations(channelBlocks, plan, ordinal, count, mode, sink) {
  * @param {i32} ordinal Channel ordinal.
  * @param {i32} count Active band count.
  * @param {i32} mode Count coding mode (`0..3`).
- * @param {BitWriter|BitCounter|null} sink Bit sink, or `null` to price.
+ * @param {BitWriter|null} sink Bit sink, or `null` to price.
  * @returns {i32} Bit width, or `TONE_FORBIDDEN_BITS` when unrepresentable.
  */
 function emitCounts(channelBlocks, plan, ordinal, count, mode, sink) {
@@ -243,7 +243,7 @@ function emitCounts(channelBlocks, plan, ordinal, count, mode, sink) {
  *
  * @param {ToneSynthesisRecord} record Source tone record.
  * @param {boolean} reverse Whether to encode descending steps.
- * @param {BitWriter|BitCounter|null} sink Bit sink, or `null` to price.
+ * @param {BitWriter|null} sink Bit sink, or `null` to price.
  * @returns {i32} Exact frequency payload width in bits.
  */
 function emitDirectBandFrequencies(record, reverse, sink) {
@@ -281,7 +281,7 @@ function emitDirectBandFrequencies(record, reverse, sink) {
  * @param {i32} ordinal Channel ordinal.
  * @param {i32} count Active band count.
  * @param {i32} mode Frequency coding mode (`0` or `1`).
- * @param {BitWriter|BitCounter|null} sink Bit sink, or `null` to price.
+ * @param {BitWriter|null} sink Bit sink, or `null` to price.
  * @returns {i32} Bit width, or `TONE_FORBIDDEN_BITS` when unrepresentable.
  */
 function emitFrequencies(channelBlocks, plan, ordinal, count, mode, sink) {
@@ -367,7 +367,7 @@ function emitFrequencies(channelBlocks, plan, ordinal, count, mode, sink) {
  * @param {i32} ordinal Channel ordinal.
  * @param {i32} count Active band count.
  * @param {i32} mode Scale-factor mode (`0..3`).
- * @param {BitWriter|BitCounter|null} sink Bit sink, or `null` to price.
+ * @param {BitWriter|null} sink Bit sink, or `null` to price.
  * @returns {i32} Bit width, or `TONE_FORBIDDEN_BITS` when unrepresentable.
  */
 function emitScaleFactors(channelBlocks, plan, ordinal, count, mode, sink) {
@@ -663,7 +663,7 @@ export function planToneSection(channelBlocks, destination) {
  * @param {i32} enabled Plane enable flag.
  * @param {i32} mixed Mixed-band flag.
  * @param {i32} count Active band count.
- * @param {BitWriter|BitCounter} sink Destination bit sink.
+ * @param {BitWriter} sink Destination bit sink.
  */
 function packPresence(
   header,
@@ -690,7 +690,7 @@ function packPresence(
  *
  * @param {EncodeChannelState[]} channelBlocks Coding-unit channel blocks.
  * @param {ToneCodingPlan} plan Previously planned tone syntax.
- * @param {BitWriter|BitCounter} sink Destination bit sink.
+ * @param {BitWriter} sink Destination bit sink.
  * @returns {number} Exact emitted bit width.
  */
 export function packToneSection(channelBlocks, plan, sink) {

@@ -255,7 +255,7 @@ function buildSpectrumSymbols(coefficients, start, descriptor, scratch, count) {
  * @param {SpectrumSymbolScratch} scratch
  * @param {i32} count Prepared symbols, starting at scratch slot zero.
  * @param {i32} packedIndex Position of the first prepared symbol.
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  * @param {Uint8Array|null} buffer Cached bytes for the standard bit writer.
  * @param {i32} bitPosition Cached writer cursor; unused for custom sinks.
  * @returns {i32} Next standard-writer cursor.
@@ -306,7 +306,7 @@ function writeSpectrumSymbols(
  * @param {number} count Coefficient count.
  * @param {SpectrumDescriptor} descriptor Entropy descriptor.
  * @param {SpectrumSymbolScratch} scratch Reusable symbol work.
- * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
+ * @param {BitWriter} sink Bit sink exposing `write(value, bits)`.
  * @returns {void}
  */
 export function packSpectrumPayload(
@@ -503,7 +503,7 @@ export function spectralNoiseLevelFieldCount(bandCount, mapCount) {
  * @param {Int16Array} symbols
  * @param {SharedState} shared
  * @param {SpectrumSyntaxScratch} scratch
- * @param {BitWriter|BitCounter} sink
+ * @param {BitWriter} sink
  */
 function validateRequest(block, symbols, shared, scratch, sink) {
   if (
@@ -525,7 +525,7 @@ function validateRequest(block, symbols, shared, scratch, sink) {
  *
  * @param {EncodeChannelState} block Encoder channel block.
  * @param {SharedState} shared Shared coding-unit syntax state.
- * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
+ * @param {BitWriter} sink Bit sink exposing `write(value, bits)`.
  * @returns {void}
  */
 export function packSpectralNoiseTrailer(block, shared, sink) {
@@ -548,7 +548,7 @@ export function packSpectralNoiseTrailer(block, shared, sink) {
  * @param {Int16Array} symbols Final or trial coefficient symbols.
  * @param {SharedState} shared Shared coding-unit syntax state.
  * @param {SpectrumSyntaxScratch} scratch Reusable symbol storage.
- * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
+ * @param {BitWriter} sink Bit sink exposing `write(value, bits)`.
  * @returns {void}
  */
 export function packChannelSpectrum(block, symbols, shared, scratch, sink) {

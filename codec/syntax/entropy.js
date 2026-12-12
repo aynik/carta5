@@ -133,7 +133,7 @@ export function canonicalCodes(codeLengths) {
  *
  * @param {Uint8Array} codeLengths Canonical length table.
  * @param {number} symbol Symbol index.
- * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
+ * @param {BitWriter} sink Bit sink exposing `write(value, bits)`.
  * @returns {boolean} Whether the symbol was emitted.
  */
 export function writeCanonicalSymbol(codeLengths, symbol, sink) {
@@ -148,7 +148,7 @@ export function writeCanonicalSymbol(codeLengths, symbol, sink) {
  *
  * @param {Uint8Array} codeLengths Canonical length table.
  * @param {number} symbol Symbol index.
- * @param {BitWriter|BitCounter} sink Bit sink exposing `write(value, bits)`.
+ * @param {BitWriter} sink Bit sink exposing `write(value, bits)`.
  * @param {string} message Error message when the symbol is absent.
  * @returns {void}
  */
