@@ -22,26 +22,60 @@ import {
 import { repriceCodeTableSection } from '../syntax/code-table/writer.js'
 
 /**
- * @typedef {object} SpectrumSymbolPreparation
- * @property {boolean} packsGroups Whether coefficients share a packed symbol.
- * @property {boolean} usesMagnitudes Whether signs are priced separately.
- * @property {i32} valuesPerSymbol Coefficients in each entropy symbol.
- * @property {i32} valueBits Width of one grouped coefficient.
- * @property {boolean} masksSymbols Whether direct symbols need a bit mask.
- * @property {i32} symbolMask Mask for one prepared symbol.
- * @property {i32[]} candidateSlots Code tables sharing this preparation.
- * @property {Uint8Array} [nonRunSlots] Candidates without zero-run coding.
- * @property {Uint8Array} [zeroRunSlots] Candidates with zero-run coding.
- * @property {Int32Array} [packedCosts] Two independent 16-bit cost lanes.
+ * Shared symbol-row preparation plan for one subset of candidate code tables.
+ *
+ * @nativeStable Own data descriptors and field order stay fixed after construction.
  */
+class SpectrumSymbolPreparation {
+  /**
+   * @param {boolean} packsGroups Whether coefficients share a packed symbol.
+   * @param {boolean} usesMagnitudes Whether signs are priced separately.
+   * @param {i32} valuesPerSymbol Coefficients in each entropy symbol.
+   * @param {i32} valueBits Width of one grouped coefficient.
+   * @param {boolean} masksSymbols Whether direct symbols need a bit mask.
+   * @param {i32} symbolMask Mask for one prepared symbol.
+   */
+  constructor(
+    packsGroups,
+    usesMagnitudes,
+    valuesPerSymbol,
+    valueBits,
+    masksSymbols,
+    symbolMask
+  ) {
+    this.packsGroups = packsGroups
+    this.usesMagnitudes = usesMagnitudes
+    this.valuesPerSymbol = valuesPerSymbol
+    this.valueBits = valueBits
+    this.masksSymbols = masksSymbols
+    this.symbolMask = symbolMask
+    /** @type {i32[]} */
+    this.candidateSlots = []
+    this.nonRunSlots = new Uint8Array(0)
+    this.zeroRunSlots = new Uint8Array(0)
+    this.packedCosts = new Int32Array(0)
+  }
+}
 
 /**
- * @typedef {object} SpectrumPricingPlan
- * @property {SpectrumDescriptor[]} descriptors Candidates in code-table order.
- * @property {SpectrumSymbolPreparation[]} preparations Shared symbol layouts.
- * @property {boolean} requiresMagnitudes Whether to prepare unsigned magnitudes.
- * @property {Uint16Array} zeroCosts Exact all-zero candidate costs, indexed by band.
+ * Immutable candidate and preparation plan for one context and quantization mode.
+ *
+ * @nativeStable Own data descriptors and field order stay fixed after construction.
  */
+class SpectrumPricingPlan {
+  /**
+   * @param {SpectrumDescriptor[]} descriptors Candidates in code-table order.
+   * @param {SpectrumSymbolPreparation[]} preparations Shared symbol layouts.
+   * @param {boolean} requiresMagnitudes Whether to prepare unsigned magnitudes.
+   * @param {Uint16Array} zeroCosts Exact all-zero candidate costs, indexed by band.
+   */
+  constructor(descriptors, preparations, requiresMagnitudes, zeroCosts) {
+    this.descriptors = descriptors
+    this.preparations = preparations
+    this.requiresMagnitudes = requiresMagnitudes
+    this.zeroCosts = zeroCosts
+  }
+}
 
 /**
  * Resolve all candidate descriptors for one entropy context and quantization mode.
@@ -95,15 +129,14 @@ function candidatePreparation(descriptor, mode, directMagnitudes) {
   const masksSymbols = directSigned || directMagnitude
   const valueBits =
     SPECTRUM_GROUP_VALUE_BITS_BY_MODE[mode + Number(descriptor.hasSignBits) * 8]
-  return {
-    packsGroups: !directSigned && !directMagnitude && group !== 1,
-    usesMagnitudes: descriptor.hasSignBits,
-    valuesPerSymbol: group,
+  return new SpectrumSymbolPreparation(
+    !directSigned && !directMagnitude && group !== 1,
+    descriptor.hasSignBits,
+    group,
     valueBits,
     masksSymbols,
-    symbolMask: masksSymbols ? 2 ** valueBits - 1 : 0xff,
-    candidateSlots: [],
-  }
+    masksSymbols ? 2 ** valueBits - 1 : 0xff
+  )
 }
 
 /**
@@ -242,7 +275,12 @@ function buildSpectrumPricingPlan(context, mode) {
     (preparation) => preparation.usesMagnitudes
   )
   const zeroCosts = buildZeroSpectrumCosts(descriptors)
-  return { descriptors, preparations, requiresMagnitudes, zeroCosts }
+  return new SpectrumPricingPlan(
+    descriptors,
+    preparations,
+    requiresMagnitudes,
+    zeroCosts
+  )
 }
 
 const spectrumPricingPlans = Array.from({ length: 2 }, (_unused, context) =>
@@ -335,7 +373,7 @@ function prepareMagnitudeRow(state, rowStart, count) {
   let nonzeroCount = 0
   for (let index = 0; index < count; index++) {
     const value = signed16(quantizedRows[rowStart + index])
-    nonzeroCount += Number(value !== 0)
+    if (value !== 0) nonzeroCount++
     /** @type {i32} Absolute signed-16 magnitude, from zero through 32768. */
     const magnitude = Math.abs(value)
     magnitudes[index] = magnitude
@@ -417,7 +455,7 @@ function pricePackedCandidates(
 ) {
   const slots = preparation.nonRunSlots
   const packed = preparation.packedCosts
-  const groups = Math.ceil(slots.length / 2)
+  const groups = (slots.length + 1) >> 1
   /** @type {i32} Two independent 16-bit cost lanes, bounded by 0x7f807f80. */
   let cost0 = 0
   /** @type {i32} */
@@ -498,7 +536,8 @@ function pricePreparedSpectrumCandidates(
       dataCount,
       128
     )
-    if (preparation.nonRunSlots.length > 1) {
+    const nonRunSlots = preparation.nonRunSlots
+    if (nonRunSlots.length > 1) {
       pricePackedCandidates(
         data,
         dataStart,
@@ -508,7 +547,8 @@ function pricePreparedSpectrumCandidates(
         destination
       )
     } else {
-      for (const slot of preparation.nonRunSlots) {
+      for (let slotIndex = 0; slotIndex < nonRunSlots.length; slotIndex++) {
+        const slot = nonRunSlots[slotIndex]
         const descriptor = descriptors[slot]
         costs[slot] = measurePreparedSpectrumCost(
           data,
@@ -521,7 +561,9 @@ function pricePreparedSpectrumCandidates(
         )
       }
     }
-    for (const slot of preparation.zeroRunSlots) {
+    const zeroRunSlots = preparation.zeroRunSlots
+    for (let slotIndex = 0; slotIndex < zeroRunSlots.length; slotIndex++) {
+      const slot = zeroRunSlots[slotIndex]
       const descriptor = descriptors[slot]
       costs[slot] = measurePreparedSpectrumCost(
         data,
@@ -608,6 +650,7 @@ export function priceSpectrumBand(
   destination.band = band
   const key = offset
   const firstEntry = firstCacheEntry(entropyContext, band, mode)
+  /** @type {i32} */
   let entry =
     cacheKeys[firstEntry] === key
       ? firstEntry
@@ -660,7 +703,7 @@ export function priceSpectrumBand(
         ? firstEntry
         : cacheKeys[firstEntry + 1] === SPECTRUM_PRICING_EMPTY_KEY
           ? firstEntry + 1
-          : firstEntry + (key % SPECTRUM_PRICING_CACHE_SLOTS)
+          : firstEntry + (key & (SPECTRUM_PRICING_CACHE_SLOTS - 1))
     cacheKeys[entry] = key
     cacheCosts.set(costs, cacheCostOffset(entry))
   }

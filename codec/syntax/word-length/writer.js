@@ -652,20 +652,25 @@ function priceCurveMode(scratch, work, channelOrdinal, bandLimit) {
 /**
  * Measure all legal word-length shape payload variants for one row.
  *
- * @param {ArrayLike<number>} values
- * @param {number} count
- * @param {number} pairFlag
- * @param {ArrayLike<number>} destination
+ * @param {Uint8Array} values
+ * @param {i32} count
+ * @param {boolean} pairFlag
+ * @param {Int32Array} destination
+ * @nativeUnchecked Callers supply fixed-size shape work rows and two-slot cost scratch.
  */
 function shapePayloadCosts(values, count, pairFlag, destination) {
-  destination[0] = 0
-  destination[1] = 0
+  /** @type {i32} */
+  let cost0 = 0
+  /** @type {i32} */
+  let cost1 = 0
   if (!pairFlag) {
     for (let band = 0; band < count; band++) {
       const symbol = values[band]
-      destination[0] += wordLengthBits(0, symbol)
-      destination[1] += wordLengthBits(1, symbol)
+      cost0 += wordLengthBits(0, symbol)
+      cost1 += wordLengthBits(1, symbol)
     }
+    destination[0] = cost0
+    destination[1] = cost1
     return
   }
   let band = 0
@@ -673,20 +678,21 @@ function shapePayloadCosts(values, count, pairFlag, destination) {
   while (band < pairEnd) {
     const first = values[band]
     const second = values[band + 1]
-    destination[0]++
-    destination[1]++
+    cost0++
+    cost1++
     if (first !== 0 || second !== 0) {
-      destination[0] += wordLengthBits(0, first)
-      destination[0] += wordLengthBits(0, second)
-      destination[1] += wordLengthBits(1, first)
-      destination[1] += wordLengthBits(1, second)
+      cost0 += wordLengthBits(0, first) + wordLengthBits(0, second)
+      cost1 += wordLengthBits(1, first) + wordLengthBits(1, second)
     }
     band += 2
   }
   if (band < count) {
-    destination[0] += wordLengthBits(0, values[band])
-    destination[1] += wordLengthBits(1, values[band])
+    const tail = values[band]
+    cost0 += wordLengthBits(0, tail)
+    cost1 += wordLengthBits(1, tail)
   }
+  destination[0] = cost0
+  destination[1] = cost1
 }
 
 /**

@@ -1,6 +1,10 @@
 /** ATRAC3plus spectral descriptor selection and entropy payload traversal. */
 
-import { canonicalCodes, readCanonicalSymbol } from '../entropy.js'
+import {
+  canonicalCodes,
+  canonicalCodeTable,
+  readCanonicalTableSymbol,
+} from '../entropy.js'
 import { BitReader, BitWriter, writeBitsAt } from '../bitstream.js'
 import {
   QUANTIZATION_UNIT_OFFSETS,
@@ -445,12 +449,13 @@ export function unpackSpectrumPayload(
   /** @type {i32} At most 128 complete coefficient groups. */
   const packedCount = Math.min(Math.trunc(count / group), 128)
   const chunk = Math.max(descriptor.zeroRunChunk, 1)
+  const codeTable = canonicalCodeTable(codeLengths)
   for (let chunkStart = 0; chunkStart < packedCount; chunkStart += chunk) {
     const chunkEnd = Math.min(chunkStart + chunk, packedCount)
     if (chunk > 1 && reader.read(1) === 0) continue
     for (let packed = chunkStart; packed < chunkEnd; packed++) {
       /** @type {i32} Validated canonical symbol in this codebook. */
-      const symbol = readCanonicalSymbol(codeLengths, reader)
+      const symbol = readCanonicalTableSymbol(codeTable, codeLengths, reader)
       let extraCount = 0
       if (hasSignBits && symbol !== 0) {
         for (let lane = 0; lane < group; lane++) {

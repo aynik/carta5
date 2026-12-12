@@ -35,12 +35,24 @@ let recentLengths = null
 let recentTable = null
 
 /**
- * @typedef {object} CanonicalCodeTable
- * @property {Uint32Array} codes Canonical code by symbol.
- * @property {i32} maximum Maximum code width.
- * @property {i32} prefixBits Width of the bounded direct lookup.
- * @property {Uint16Array} prefixSymbols Short-code symbols plus one; zero falls back.
+ * Materialized canonical Huffman table with bounded direct prefix lookup.
+ *
+ * @nativeStable Own data descriptors and field order stay fixed after construction.
  */
+class CanonicalCodeTable {
+  /**
+   * @param {Uint32Array} codes Canonical code by symbol.
+   * @param {i32} maximum Maximum code width.
+   * @param {i32} prefixBits Width of the bounded direct lookup.
+   * @param {Uint16Array} prefixSymbols Short-code symbols plus one; zero falls back.
+   */
+  constructor(codes, maximum, prefixBits, prefixSymbols) {
+    this.codes = codes
+    this.maximum = maximum
+    this.prefixBits = prefixBits
+    this.prefixSymbols = prefixSymbols
+  }
+}
 
 /**
  * Materialize canonical Huffman codes for the supplied code-length vector.
@@ -93,7 +105,7 @@ function tableFor(codeLengths) {
       prefixSymbols.fill(symbol + 1, start, start + (1 << shift))
     }
   }
-  table = { codes, maximum, prefixBits, prefixSymbols }
+  table = new CanonicalCodeTable(codes, maximum, prefixBits, prefixSymbols)
   canonicalTables.set(codeLengths, table)
   recentLengths = codeLengths
   recentTable = table
@@ -174,6 +186,52 @@ export function lowestCostMode(costs, count = costs.length) {
 }
 
 /**
+ * Resolve the immutable canonical decode table for a validated code-length vector.
+ *
+ * @param {Uint8Array} codeLengths Canonical length table.
+ * @returns {CanonicalCodeTable} Cached canonical table.
+ */
+export function canonicalCodeTable(codeLengths) {
+  return tableFor(codeLengths)
+}
+
+/**
+ * Decode one canonical symbol from a pre-resolved table and validated BitReader.
+ *
+ * @param {CanonicalCodeTable} table Pre-resolved canonical table.
+ * @param {Uint8Array} codeLengths Canonical length table.
+ * @param {BitReader} reader Validated bit reader.
+ * @returns {i32} Decoded symbol index.
+ * @nativeUnchecked Maintained tables are nonempty and share code and length bounds.
+ */
+export function readCanonicalTableSymbol(table, codeLengths, reader) {
+  const maximum = table.maximum
+  /** @type {i32} */
+  const position = reader.bitPosition
+  /** @type {i32} */
+  const prefix = peekBits(reader.buffer, position, maximum)
+  const cached = table.prefixSymbols[prefix >>> (maximum - table.prefixBits)]
+  /** @type {i32} */
+  let selected = cached - 1
+  if (selected < 0) {
+    const codes = table.codes
+    selected = 0
+    for (let symbol = 0; symbol < codeLengths.length; symbol++) {
+      const bits = codeLengths[symbol]
+      if (bits === 0 || bits === 0xff) continue
+      const code = codes[symbol]
+      if (prefix >>> (maximum - bits) === code) {
+        selected = symbol
+        break
+      }
+    }
+  }
+  const bits = codeLengths[selected]
+  if (bits !== 0 && bits !== 0xff) reader.bitPosition = (position + bits) | 0
+  return selected
+}
+
+/**
  * Read one canonical symbol through the reference's maximum-width prefix.
  *
  * @param {Uint8Array} codeLengths Canonical length table.
@@ -191,13 +249,13 @@ export function readCanonicalSymbol(codeLengths, reader) {
     throw new TypeError('ATRAC3plus canonical decode request is invalid')
   }
   const table = tableFor(codeLengths)
+  if (peek === bitReaderPeek) {
+    return readCanonicalTableSymbol(table, codeLengths, reader)
+  }
   /** @type {i32} Maximum width in the maintained canonical table. */
   const maximum = table.maximum
   /** @type {i32} The reader's unsigned, at-most-24-bit prefix. */
-  const prefix =
-    peek === bitReaderPeek
-      ? peekBits(reader.buffer, reader.bitPosition, maximum)
-      : peek.call(reader, maximum)
+  const prefix = peek.call(reader, maximum)
   const codes = table.codes
   const prefixSymbols = table.prefixSymbols
   const cached = prefixSymbols[prefix >>> (maximum - table.prefixBits)]

@@ -151,15 +151,16 @@ function validatePlan(transaction, shared, plan) {
 }
 
 /**
- * Accumulate absolute coefficient magnitude using the codec's four-sample grouping.
+ * Accumulate absolute Float32 coefficient magnitude using four-sample grouping.
  *
- * @param {Float32Array|Int16Array} values
- * @param {number} start
- * @param {number} quarterLength
- * @param {number} [scale]
+ * @param {Float32Array} values
+ * @param {i32} start
+ * @param {i32} quarterLength
+ * @param {number} scale
  * @returns {number}
+ * @nativeUnchecked Callers supply validated noise sample windows.
  */
-function quarterAbsoluteSum(values, start, quarterLength, scale = 1) {
+function quarterAbsoluteSumF32(values, start, quarterLength, scale) {
   let accumulator = Math.fround(0)
   const scaleF32 = Math.fround(scale)
   for (let offset = 0; offset < quarterLength; offset++) {
@@ -180,6 +181,32 @@ function quarterAbsoluteSum(values, start, quarterLength, scale = 1) {
       Math.fround(
         scaleF32 * Math.fround(values[start + quarterLength * 3 + offset])
       )
+    )
+    const firstThree = Math.fround(third + second + first)
+    accumulator = float32Add(accumulator, Math.fround(fourth + firstThree))
+  }
+  return accumulator
+}
+
+/**
+ * Accumulate absolute Int16 coefficient magnitude using four-sample grouping.
+ *
+ * @param {Int16Array} values
+ * @param {i32} start
+ * @param {i32} quarterLength
+ * @returns {number}
+ * @nativeUnchecked Callers supply validated 2048-sample trial spectra.
+ */
+function quarterAbsoluteSumI16(values, start, quarterLength) {
+  let accumulator = Math.fround(0)
+  for (let offset = 0; offset < quarterLength; offset++) {
+    const first = Math.abs(Math.fround(values[start + offset]))
+    const second = Math.abs(Math.fround(values[start + quarterLength + offset]))
+    const third = Math.abs(
+      Math.fround(values[start + quarterLength * 2 + offset])
+    )
+    const fourth = Math.abs(
+      Math.fround(values[start + quarterLength * 3 + offset])
     )
     const firstThree = Math.fround(third + second + first)
     accumulator = float32Add(accumulator, Math.fround(fourth + firstThree))
@@ -231,7 +258,7 @@ function noiseAbsoluteSum(
     mode
   )
   if (scale === null) return 0
-  return quarterAbsoluteSum(plan.randomSamples, 0, quarterLength, scale)
+  return quarterAbsoluteSumF32(plan.randomSamples, 0, quarterLength, scale)
 }
 
 /**
@@ -257,7 +284,7 @@ function observeBand(transaction, shared, plan, channel, band) {
   const start = QUANTIZATION_UNIT_OFFSETS[band]
   const length = QUANTIZATION_UNIT_OFFSETS[band + 1] - start
   const quarterLength = length >> 2
-  const quantizedSum = quarterAbsoluteSum(
+  const quantizedSum = quarterAbsoluteSumI16(
     transaction.trialSpectra[intensitySource],
     start,
     quarterLength

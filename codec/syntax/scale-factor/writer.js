@@ -106,10 +106,11 @@ function shapeGroupForBand(band) {
 /**
  * Compute the representative scale-factor average for one shape group.
  *
- * @param {ArrayLike<number>} values
- * @param {number} groupCount
- * @param {number} group
- * @returns {number}
+ * @param {Int32Array} values
+ * @param {i32} groupCount
+ * @param {i32} group
+ * @returns {i32}
+ * @nativeUnchecked Callers supply fixed-size 32-band scale-factor rows.
  */
 function shapeAverage(values, groupCount, group) {
   if (group < 0 || group >= groupCount) return 0
@@ -242,24 +243,34 @@ function channelSymbol(
 /**
  * Measure one symbol against every candidate scale-factor codebook.
  *
- * @param {ArrayLike<number>[]} codebooks
- * @param {ArrayLike<number>} symbols
- * @param {number} symbolCount
- * @param {ArrayLike<number>} costs
- * @returns {ArrayLike<number>}
+ * @param {Uint8Array[]} codebooks
+ * @param {Uint8Array} symbols
+ * @param {i32} symbolCount
+ * @param {Int32Array} costs
+ * @returns {Int32Array}
+ * @nativeUnchecked Callers supply fixed-size codebook, symbol, and four-slot cost rows.
  */
 function symbolBitsByCodebook(codebooks, symbols, symbolCount, costs) {
   costs.fill(0)
-  for (let index = 0; index < symbolCount; index++) {
-    const symbol = symbols[index]
-    for (let codebook = 0; codebook < 4; codebook++) {
-      const bits = packableSymbolBits(codebooks[codebook], symbol)
-      if (bits === null) {
-        costs[codebook] = SCALE_FACTOR_FORBIDDEN_BITS
-      } else if (costs[codebook] < SCALE_FACTOR_FORBIDDEN_BITS) {
-        costs[codebook] += bits
+  for (let codebook = 0; codebook < 4; codebook++) {
+    const table = codebooks[codebook]
+    const tableLength = table.length
+    /** @type {i32} */
+    let total = 0
+    for (let index = 0; index < symbolCount; index++) {
+      const symbol = symbols[index]
+      if (symbol < 0 || symbol >= tableLength) {
+        total = SCALE_FACTOR_FORBIDDEN_BITS
+        break
       }
+      const bits = table[symbol]
+      if (bits === 0 || bits === 0xff) {
+        total = SCALE_FACTOR_FORBIDDEN_BITS
+        break
+      }
+      total += bits
     }
+    costs[codebook] = total
   }
   return costs
 }
@@ -267,10 +278,12 @@ function symbolBitsByCodebook(codebooks, symbols, symbolCount, costs) {
 /**
  * Construct the direct scale-factor range candidate and its exact payload cost.
  *
- * @param {ArrayLike<number>} values
- * @param {number} count
- * @param {number} slot
+ * @param {Uint32Array} values
+ * @param {i32} offset
+ * @param {i32} count
+ * @param {i32} slot
  * @param {ScaleFactorPlanningScratch} scratch
+ * @nativeUnchecked Callers supply fixed-size mode2 rows and scratch buffers.
  */
 function rawRangePlan(values, offset, count, slot, scratch) {
   let bestLead = count

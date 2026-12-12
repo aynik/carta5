@@ -85,12 +85,15 @@ export function configureGainDetectionRequest(
  * @param {Float32Array} output Destination buffer of at least `offset + 32`.
  * @param {i32} offset First output block index.
  * @returns {i32} Peak block index in `0..31`.
+ * @nativeUnchecked Callers supply validated 128-sample subband slots and 64-entry peak scratch.
  */
 function measureSlotBlockPeaks(samples, output, offset) {
   let peakIndex = 0
+  /** @type {f64} */
   let peakValue = 0
   for (let block = 0; block < GAIN_WINDOW_BLOCKS; block++) {
     const base = block << 2
+    /** @type {f64} */
     let blockPeak = 0
     for (let i = 0; i < 4; i++) {
       const mag = Math.abs(samples[base + i])

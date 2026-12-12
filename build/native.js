@@ -169,7 +169,11 @@ class NativeBuffer extends Uint8Array {
     )
   }
   static decode(buffer, encoding = 'utf8', start = 0, end = buffer.length) {
-    if (encoding === 'ascii' || encoding === 'latin1') {
+    if (
+      encoding === 'ascii' ||
+      encoding === 'latin1' ||
+      encoding === 'binary'
+    ) {
       let output = ''
       const mask = encoding === 'ascii' ? 127 : 255
       for (let index = start; index < end; index++)
@@ -398,6 +402,7 @@ function exitNativeProcess(code) {
 
 /** Install build-only host bindings before loading the original CLI. */
 function installNativeRuntime(argvPrefix) {
+  declareNativeAttributes()
   let count = 0
   Porffor.c`
     count = porf_argc;
@@ -429,10 +434,22 @@ function installNativeRuntime(argvPrefix) {
   }
 }
 
+/** Attach cold/noinline attributes to slow fallbacks before their definitions. */
+function declareNativeAttributes() {
+  Porffor.c`
+    extern jsval p__16xujc_readNativeFieldValue(jsval, jsval, i32, i32) __attribute__((noinline, cold));
+    extern f64 p__16xujc_readNativeFieldNumber_23m16xujc(jsval, jsval, i32, i32) __attribute__((noinline, cold));
+    extern f64 p__16xujc_writeNativeFieldNumber_23m16xujc(jsval, jsval, i32, i32, f64) __attribute__((noinline, cold));
+    extern i32 p__16xujc_toInt32NativeSlow_23m16xujc(f64) __attribute__((noinline, cold));
+    extern f64 p__16xujc_toUint32NativeSlow_23m16xujc(f64) __attribute__((noinline, cold));
+  `
+}
+
 /** Emit the small builtin-module adapters beside the temporary source tree. */
 function prepareRuntime() {
   fs.mkdirSync(path.join(work, 'node_modules'))
   const definitions = [
+    declareNativeAttributes,
     NativeTextEncoder,
     NativeTextDecoder,
     NativeBuffer,
@@ -454,22 +471,20 @@ function prepareRuntime() {
   ]
   fs.writeFileSync(
     path.join(work, 'host.js'),
-    definitions
-      .map(
+    [
+      ...definitions.map(
         (definition) =>
           (nativeHelpers.includes(definition) ? 'export ' : '') +
           (nativeIntrinsics.includes(definition) ||
-          [readNativeFieldValue, readNativeStableFieldValue].includes(
-            definition
-          )
+          nativeValueIntrinsics.includes(definition)
             ? nativeNumericSource(definition)
             : definition.toString())
-      )
+      ),
+      typedArrayNativeSources(),
+      '\ninstallNativeRuntime(' + JSON.stringify(codec.argv) + ')\n',
+    ]
       .join('\n\n')
-      .replaceAll('NATIVE_FIELD_CACHE_SIZE', String(nativeFieldSites + 1)) +
-      '\ninstallNativeRuntime(' +
-      JSON.stringify(codec.argv) +
-      ')\n'
+      .replaceAll('NATIVE_FIELD_CACHE_SIZE', String(nativeFieldSites + 1))
   )
   fs.writeFileSync(
     path.join(work, 'package.json'),
@@ -689,61 +704,121 @@ function writeNativeNumber(array, sampleIndex, value, kind) {
   return value
 }
 
-/** Evaluate scalar IEEE-754 operations without boxing their numeric result. */
-function evaluateNativeMath(value, operation) {
-  let result = NaN
+/** Fast-path ToInt32 conversion; slow path handles values outside signed 32-bit range. */
+function toInt32NativeSlow(value) {
+  /** @type {i32} */
+  let result = 0
   Porffor.c`
-    switch ((u32)operation) {
-      case 0: result = fabs(value); break;
-      case 1: result = (f64)(f32)value; break;
-      case 2: result = floor(value); break;
-      case 3: result = ceil(value); break;
-      case 4: result = trunc(value); break;
-      case 5: result = isfinite(value) && trunc(value) == value; break;
-      case 6: result = isnan(value) != 0; break;
-      case 7: result = isfinite(value) != 0; break;
+    if (value >= 0.0 && value < 4294967296.0) {
+      result = (i32)(u32)value;
+    } else if (isfinite(value)) {
+      f64 reduced = fmod(trunc(value), 4294967296.0);
+      if (reduced < 0.0) reduced += 4294967296.0;
+      result = (i32)(u32)reduced;
     }
   `
   return result
 }
 
-/** Convert numeric bitwise operands with a fast path for the codec's integers. */
-function bitwiseNativeNumber(left, right, operation) {
+/** Convert an f64 to signed 32-bit integer with a 2-instruction hot path. */
+function toInt32Native(value) {
+  /** @type {i32} */
   let result = 0
+  /** @type {i32} */
+  let hit = 0
   Porffor.c`
-    f64 inputs[2] = {left, right};
-    u32 values[2];
-    for (u32 index = 0; index < 2; index++) {
-      f64 value = inputs[index];
-      if (value >= -2147483648.0 && value < 2147483648.0) values[index] = (u32)(i32)value;
-      else if (value >= 0 && value < 4294967296.0) values[index] = (u32)value;
-      else {
-        f64 reduced = isfinite(value) ? fmod(trunc(value), 4294967296.0) : 0;
-        if (reduced < 0) reduced += 4294967296.0;
-        values[index] = (u32)reduced;
-      }
-    }
-    u32 first = values[0];
-    u32 second = values[1];
-    switch ((u32)operation) {
-      case 0: result = (f64)(i32)(first & second); break;
-      case 1: result = (f64)(i32)(first | second); break;
-      case 2: result = (f64)(i32)(first ^ second); break;
-      case 3: result = (f64)(i32)(first << (second & 31)); break;
-      case 4: result = (f64)((i32)first >> (second & 31)); break;
-      case 5: result = (f64)(first >> (second & 31)); break;
-      case 6: result = (f64)(i32)(first * second); break;
+    if (__builtin_expect(value >= -2147483648.0 && value < 2147483648.0, 1)) {
+      result = (i32)value;
+      hit = 1;
     }
   `
+  if (hit) return result
+  return toInt32NativeSlow(value)
+}
+
+/** Slow-path ToUint32 conversion for values outside [0, 2^32). */
+function toUint32NativeSlow(value) {
+  let result = 0
+  Porffor.c`
+    if (isfinite(value)) {
+      f64 reduced = fmod(trunc(value), 4294967296.0);
+      if (reduced < 0.0) reduced += 4294967296.0;
+      result = (f64)(u32)reduced;
+    }
+  `
+  return result
+}
+
+/** Convert an f64 to unsigned 32-bit integer as f64 with a fast path. */
+function toUint32Native(value) {
+  let result = 0
+  /** @type {i32} */
+  let hit = 0
+  Porffor.c`
+    if (__builtin_expect(value >= 0.0 && value < 4294967296.0, 1)) {
+      result = (f64)(u32)value;
+      hit = 1;
+    } else if (__builtin_expect(value >= -2147483648.0 && value < 0.0, 1)) {
+      result = (f64)(u32)(i32)value;
+      hit = 1;
+    }
+  `
+  if (hit) return result
+  return toUint32NativeSlow(value)
+}
+
+/** Single-instruction scalar IEEE-754 math helpers. */
+function absNative(value) {
+  let result = 0
+  Porffor.c`result = fabs(value);`
+  return result
+}
+function froundNative(value) {
+  let result = 0
+  Porffor.c`result = (f64)(f32)value;`
+  return result
+}
+function floorNative(value) {
+  let result = 0
+  Porffor.c`result = floor(value);`
+  return result
+}
+function ceilNative(value) {
+  let result = 0
+  Porffor.c`result = ceil(value);`
+  return result
+}
+function truncNative(value) {
+  let result = 0
+  Porffor.c`result = trunc(value);`
+  return result
+}
+function isIntegerNative(value) {
+  /** @type {i32} */
+  let result = 0
+  Porffor.c`result = (isfinite(value) && trunc(value) == value) ? 1 : 0;`
+  return result
+}
+function isNaNNative(value) {
+  /** @type {i32} */
+  let result = 0
+  Porffor.c`result = isnan(value) ? 1 : 0;`
+  return result
+}
+function isFiniteNative(value) {
+  /** @type {i32} */
+  let result = 0
+  Porffor.c`result = isfinite(value) ? 1 : 0;`
   return result
 }
 
 /** Reinterpret one 32-bit numeric lane without a shared scratch buffer. */
 function reinterpretNativeNumber(value, source, destination) {
-  const integer = source === 0 ? 0 : bitwiseNativeNumber(value, 0, 5)
+  /** @type {f64} */
+  const integer = source === 0 ? 0 : toUint32Native(value)
   let result = 0
   Porffor.c`
-    u32 bits = (u32)integer.val;
+    u32 bits = (u32)integer;
     if (source == 0) {
       f32 rounded = (f32)value;
       memcpy(&bits, &rounded, sizeof(bits));
@@ -842,6 +917,8 @@ function clearNativeArray(array, kind, start, end) {
 /** Fill a numeric typed-array range with one converted value. */
 function fillNativeArray(array, kind, value, start, end) {
   const pointer = Porffor.IR.ptr(array)
+  /** @type {i32} */
+  const intValue = kind >= 2 ? toInt32Native(value) : 0
   Porffor.c`
     u32 view = (u32)pointer.val;
     u32 element = (u32)kind;
@@ -860,7 +937,7 @@ function fillNativeArray(array, kind, value, start, end) {
     } else if (element == 1) {
       for (u32 i = begin; i < limit; i++) ((f64*)data)[i] = value;
     } else {
-      u32 integer = porf_f64_to_u32(value);
+      u32 integer = (u32)intValue;
       if (element == 2 || element == 6) {
         for (u32 i = begin; i < limit; i++) ((u32*)data)[i] = integer;
       } else if (element == 4 || element == 5) {
@@ -939,45 +1016,29 @@ function copyNativeArrayRange(
  * A miss, accessor, or non-object retains the ordinary property operation.
  */
 function lookupNativeField(owner, hash, site) {
+  /** @type {i32} */
   let result = 0
   Porffor.c`
     static u32 offsets[NATIVE_FIELD_CACHE_SIZE];
-    if (owner.type == 7 && owner.val != 0) {
+    if (__builtin_expect(owner.type == 7 && owner.val != 0, 1)) {
       u32 object = (u32)owner.val;
       u32 entries = *(u32*)(MEM + object + 12);
-      u32 size = (u32)*(u16*)(MEM + object) * 20;
+      u32 size = (u32)*(u16*)(MEM + object) * 20u;
       u32 offset = offsets[(u32)site];
-      if (offset != 0 && offset - 1 < size &&
-          *(u32*)(MEM + entries + offset - 1) == (u32)(i32)hash) {
-        result = (f64)(entries + offset - 1);
+      u32 found = 0;
+      if (__builtin_expect(offset != 0 && offset - 1 < size &&
+          *(u32*)(MEM + entries + offset - 1) == (u32)hash, 1)) {
+        found = entries + offset - 1;
       } else {
-        for (offset = 0; offset < size; offset += 20) {
-          if (*(u32*)(MEM + entries + offset) == (u32)(i32)hash) {
+        for (offset = 0; offset < size; offset += 20u) {
+          if (*(u32*)(MEM + entries + offset) == (u32)hash) {
             offsets[(u32)site] = offset + 1;
-            result = (f64)(entries + offset);
+            found = entries + offset;
             break;
           }
         }
       }
-      if (result != 0 && (MEM[(u32)result + 16] & 1)) result = 0;
-    }
-  `
-  return result
-}
-
-/**
- * Use offsets proven from a class's fixed constructor initialization sequence.
- * The count guard also handles partially initialized constructor instances.
- * Only offsets are retained; moving collection can relocate both allocations.
- */
-function lookupNativeStableField(owner, offset) {
-  /** @type {f64} */
-  let result = 0
-  Porffor.c`
-    if (owner.type == 7 && owner.val != 0) {
-      u32 object = (u32)owner.val;
-      if ((u32)offset < (u32)*(u16*)(MEM + object) * 20)
-        result = *(u32*)(MEM + object + 12) + (u32)offset;
+      if (found != 0 && !(MEM[found + 16] & 1)) result = (i32)found;
     }
   `
   return result
@@ -985,64 +1046,97 @@ function lookupNativeStableField(owner, offset) {
 
 /** Read a numeric data field whose type and layout are stable after construction. */
 function readNativeStableFieldNumber(owner, key, hash, site, offset) {
-  /** @type {f64} */
-  const entry = lookupNativeStableField(owner, offset)
-  if (entry === 0) return readNativeFieldNumber(owner, key, hash, site)
   let result = 0
-  Porffor.c`memcpy(&result, MEM + (u32)entry + 8, sizeof(result));`
-  return result
+  /** @type {i32} */
+  let hit = 0
+  Porffor.c`
+    if (__builtin_expect(owner.type == 7 && owner.val != 0, 1)) {
+      u32 object = (u32)owner.val;
+      if (__builtin_expect((u32)offset < (u32)*(u16*)(MEM + object) * 20u, 1)) {
+        u32 entry = *(u32*)(MEM + object + 12) + (u32)offset;
+        memcpy(&result, MEM + entry + 8, sizeof(result));
+        hit = 1;
+      }
+    }
+  `
+  if (hit) return result
+  return readNativeFieldNumber(owner, key, hash, site)
 }
 
 /** A custom i32 field contract already bounds its numeric payload. */
 function readNativeStableFieldInteger(owner, key, hash, site, offset) {
-  /** @type {f64} */
-  const entry = lookupNativeStableField(owner, offset)
-  if (entry === 0) return readNativeFieldNumber(owner, key, hash, site) | 0
   /** @type {i32} */
   let result = 0
+  /** @type {i32} */
+  let hit = 0
   Porffor.c`
-    f64 payload;
-    memcpy(&payload, MEM + (u32)entry + 8, sizeof(payload));
-    result = (i32)payload;
+    if (__builtin_expect(owner.type == 7 && owner.val != 0, 1)) {
+      u32 object = (u32)owner.val;
+      if (__builtin_expect((u32)offset < (u32)*(u16*)(MEM + object) * 20u, 1)) {
+        u32 entry = *(u32*)(MEM + object + 12) + (u32)offset;
+        f64 payload;
+        memcpy(&payload, MEM + entry + 8, sizeof(payload));
+        result = (i32)payload;
+        hit = 1;
+      }
+    }
   `
-  return result
+  if (hit) return result
+  return toInt32Native(readNativeFieldNumber(owner, key, hash, site))
 }
 
 /** Retain the actual value tag of a stable own data field. */
 function readNativeStableFieldValue(owner, key, hash, site, offset) {
-  /** @type {f64} */
-  const entry = lookupNativeStableField(owner, offset)
-  if (entry === 0) return readNativeFieldValue(owner, key, hash, site)
   let result
+  /** @type {i32} */
+  let hit = 0
   Porffor.c`
-    f64 payload;
-    memcpy(&payload, MEM + (u32)entry + 8, sizeof(payload));
-    result = porf_box(payload, MEM[(u32)entry + 17]);
+    if (__builtin_expect(owner.type == 7 && owner.val != 0, 1)) {
+      u32 object = (u32)owner.val;
+      if (__builtin_expect((u32)offset < (u32)*(u16*)(MEM + object) * 20u, 1)) {
+        u32 entry = *(u32*)(MEM + object + 12) + (u32)offset;
+        f64 payload;
+        memcpy(&payload, MEM + entry + 8, sizeof(payload));
+        result = porf_box(payload, MEM[entry + 17]);
+        hit = 1;
+      }
+    }
   `
-  return result
+  if (hit) return result
+  return readNativeFieldValue(owner, key, hash, site)
 }
 
 /** Initialize absent fields normally, then update stable numeric data directly. */
 function writeNativeStableFieldNumber(owner, key, hash, site, offset, value) {
-  /** @type {f64} */
-  const entry = lookupNativeStableField(owner, offset)
-  if (entry === 0) return writeNativeFieldNumber(owner, key, hash, site, value)
-  Porffor.c`memcpy(MEM + (u32)entry + 8, &value, sizeof(value));`
-  return value
+  /** @type {i32} */
+  let hit = 0
+  Porffor.c`
+    if (__builtin_expect(owner.type == 7 && owner.val != 0, 1)) {
+      u32 object = (u32)owner.val;
+      if (__builtin_expect((u32)offset < (u32)*(u16*)(MEM + object) * 20u, 1)) {
+        u32 entry = *(u32*)(MEM + object + 12) + (u32)offset;
+        memcpy(MEM + entry + 8, &value, sizeof(value));
+        hit = 1;
+      }
+    }
+  `
+  if (hit) return value
+  return writeNativeFieldNumber(owner, key, hash, site, value)
 }
 
 /** Read a documented number, with normal coercion on a representation miss. */
 function readNativeFieldNumber(owner, key, hash, site) {
-  /** @type {f64} */
+  /** @type {i32} */
   const entry = lookupNativeField(owner, hash, site)
   let result = 0
   Porffor.c`
-    if (entry != 0 && MEM[(u32)entry + 17] == 1) {
-      memcpy(&result, MEM + (u32)entry + 8, sizeof(result));
+    u32 address = (u32)entry;
+    if (__builtin_expect(address != 0 && MEM[address + 17] == 1, 1)) {
+      memcpy(&result, MEM + address + 8, sizeof(result));
     } else {
       extern jsval p_builtins___Porffor_object_get_withHash(jsval, jsval, i32);
       extern jsval p_builtins___ecma262_ToNumber(jsval);
-      jsval value = p_builtins___Porffor_object_get_withHash(owner, key, (i32)hash);
+      jsval value = p_builtins___Porffor_object_get_withHash(owner, key, hash);
       result = value.type == 1 ? value.val : p_builtins___ecma262_ToNumber(value).val;
     }
   `
@@ -1051,17 +1145,18 @@ function readNativeFieldNumber(owner, key, hash, site) {
 
 /** Read a documented array while retaining its actual runtime value tag. */
 function readNativeFieldValue(owner, key, hash, site) {
-  /** @type {f64} */
+  /** @type {i32} */
   const entry = lookupNativeField(owner, hash, site)
   let result
   Porffor.c`
-    if (entry != 0) {
+    u32 address = (u32)entry;
+    if (__builtin_expect(address != 0, 1)) {
       f64 payload;
-      memcpy(&payload, MEM + (u32)entry + 8, sizeof(payload));
-      result = porf_box(payload, MEM[(u32)entry + 17]);
+      memcpy(&payload, MEM + address + 8, sizeof(payload));
+      result = porf_box(payload, MEM[address + 17]);
     } else {
       extern jsval p_builtins___Porffor_object_get_withHash(jsval, jsval, i32);
-      result = p_builtins___Porffor_object_get_withHash(owner, key, (i32)hash);
+      result = p_builtins___Porffor_object_get_withHash(owner, key, hash);
     }
   `
   return result
@@ -1069,18 +1164,66 @@ function readNativeFieldValue(owner, key, hash, site) {
 
 /** Store a primitive number directly only when the own field is writable. */
 function writeNativeFieldNumber(owner, key, hash, site, value) {
-  /** @type {f64} */
+  /** @type {i32} */
   const entry = lookupNativeField(owner, hash, site)
   Porffor.c`
-    if (entry != 0 && MEM[(u32)entry + 17] == 1 &&
-        (MEM[(u32)entry + 16] & 8)) {
-      memcpy(MEM + (u32)entry + 8, &value, sizeof(value));
+    u32 address = (u32)entry;
+    if (__builtin_expect(address != 0 && MEM[address + 17] == 1 &&
+        (MEM[address + 16] & 8), 1)) {
+      memcpy(MEM + address + 8, &value, sizeof(value));
     } else {
       extern jsval p_builtins___Porffor_object_setStrict_withHash(jsval, jsval, jsval, i32);
-      p_builtins___Porffor_object_setStrict_withHash(owner, key, porf_box_num(value), (i32)hash);
+      p_builtins___Porffor_object_setStrict_withHash(owner, key, porf_box_num(value), hash);
     }
   `
   return value
+}
+
+/** Specialized 1-to-3 line typed-array accessors with i32 indices for reliable LTO inlining. */
+const typedArraySpecs = [
+  { name: 'F32', cType: 'f32', readRet: 'f64', writeVal: 'f64', int: false },
+  { name: 'F64', cType: 'f64', readRet: 'f64', writeVal: 'f64', int: false },
+  { name: 'I32', cType: 'i32', readRet: 'i32', writeVal: 'i32', int: true },
+  { name: 'U8', cType: 'u8', readRet: 'i32', writeVal: 'i32', int: true },
+  { name: 'I16', cType: 'int16_t', readRet: 'i32', writeVal: 'i32', int: true },
+  {
+    name: 'U16',
+    cType: 'uint16_t',
+    readRet: 'i32',
+    writeVal: 'i32',
+    int: true,
+  },
+  { name: 'U32', cType: 'u32', readRet: 'f64', writeVal: 'i32', int: false },
+  { name: 'I8', cType: 'int8_t', readRet: 'i32', writeVal: 'i32', int: true },
+]
+
+const specializedTypedArrayNames = typedArraySpecs.flatMap((spec) => [
+  `readNative${spec.name}U`,
+  `readNative${spec.name}C`,
+  ...(spec.int ? [`readNative${spec.name}Z`] : []),
+  `writeNative${spec.name}U`,
+  `writeNative${spec.name}C`,
+])
+
+function typedArrayNativeSources() {
+  const parts = []
+  for (const spec of typedArraySpecs) {
+    const load = `((${spec.cType}*)(MEM + *(u32*)(MEM + (u32)a.val + 4) + 4))[(u32)i]`
+    const castLoad = spec.readRet === 'i32' ? `(i32)${load}` : `(f64)${load}`
+    const store = `((${spec.cType}*)(MEM + *(u32*)(MEM + (u32)a.val + 4) + 4))[(u32)i] = (${spec.cType})v;`
+    parts.push(
+      `export function readNative${spec.name}U(a, i: i32): ${spec.readRet} { let r: ${spec.readRet} = 0; Porffor.c\`r = ${castLoad};\`; return r; }`,
+      `export function readNative${spec.name}C(a, i: i32): f64 { let r: f64 = NaN; Porffor.c\`u32 v = (u32)a.val; if (__builtin_expect(i >= 0 && i < *(i32*)(MEM + v), 1)) r = (f64)${load};\`; return r; }`,
+      ...(spec.int
+        ? [
+            `export function readNative${spec.name}Z(a, i: i32): i32 { let r: i32 = 0; Porffor.c\`u32 v = (u32)a.val; if (__builtin_expect(i >= 0 && i < *(i32*)(MEM + v), 1)) r = (i32)${load};\`; return r; }`,
+          ]
+        : []),
+      `export function writeNative${spec.name}U(a, i: i32, v: ${spec.writeVal}): ${spec.writeVal} { Porffor.c\`${store}\`; return v; }`,
+      `export function writeNative${spec.name}C(a, i: i32, v: ${spec.writeVal}): ${spec.writeVal} { Porffor.c\`u32 w = (u32)a.val; if (__builtin_expect(i >= 0 && i < *(i32*)(MEM + w), 1)) ${store}\`; return v; }`
+    )
+  }
+  return parts.join('\n')
 }
 
 const nativeIntrinsics = [
@@ -1089,8 +1232,18 @@ const nativeIntrinsics = [
   writeNativeViewWord,
   readNativeArrayLikeNumber,
   writeNativeNumber,
-  evaluateNativeMath,
-  bitwiseNativeNumber,
+  toInt32NativeSlow,
+  toInt32Native,
+  toUint32NativeSlow,
+  toUint32Native,
+  absNative,
+  froundNative,
+  floorNative,
+  ceilNative,
+  truncNative,
+  isIntegerNative,
+  isNaNNative,
+  isFiniteNative,
   reinterpretNativeNumber,
   remainderNativeInteger,
   powerNativeTwo,
@@ -1101,13 +1254,13 @@ const nativeIntrinsics = [
   copyNativeArray,
   copyNativeArrayRange,
   lookupNativeField,
-  lookupNativeStableField,
   readNativeFieldNumber,
   writeNativeFieldNumber,
   readNativeStableFieldNumber,
   readNativeStableFieldInteger,
   writeNativeStableFieldNumber,
 ]
+const nativeValueIntrinsics = [readNativeFieldValue, readNativeStableFieldValue]
 /** Preserve a boxed value when storing it in a captured closure binding. */
 function boxNativeValue(value) {
   return value
@@ -1115,44 +1268,68 @@ function boxNativeValue(value) {
 
 const nativeHelpers = [
   ...nativeIntrinsics,
-  readNativeFieldValue,
-  readNativeStableFieldValue,
+  ...nativeValueIntrinsics,
   boxNativeValue,
 ]
 
-/** Number of boxed receiver/key parameters before an intrinsic's numbers. */
-function nativeNumericOffset(definition) {
-  if (
-    [
-      copyNativeArray,
-      copyNativeArrayRange,
-      readNativeFieldNumber,
-      writeNativeFieldNumber,
-      readNativeFieldValue,
-      readNativeStableFieldNumber,
-      readNativeStableFieldInteger,
-      writeNativeStableFieldNumber,
-      readNativeStableFieldValue,
-    ].includes(definition)
-  )
-    return 2
-  return [
-    readNativeNumber,
-    readNativeViewWord,
-    writeNativeViewWord,
-    readNativeArrayLikeNumber,
-    writeNativeNumber,
-    clearNativeArray,
-    fillNativeArray,
-    lookupNativeField,
-    lookupNativeStableField,
-  ].includes(definition)
-    ? 1
-    : 0
-}
+const nativeIntrinsicSignatures = new Map([
+  [readNativeNumber, { params: [null, 'f64', 'f64'], ret: 'f64' }],
+  [readNativeViewWord, { params: [null, 'i32', 'i32'], ret: 'i32' }],
+  [writeNativeViewWord, { params: [null, 'i32', 'i32', 'i32'], ret: 'i32' }],
+  [readNativeArrayLikeNumber, { params: [null, 'f64'], ret: 'f64' }],
+  [writeNativeNumber, { params: [null, 'f64', 'f64', 'f64'], ret: 'f64' }],
+  [toInt32NativeSlow, { params: ['f64'], ret: 'i32' }],
+  [toInt32Native, { params: ['f64'], ret: 'i32' }],
+  [toUint32NativeSlow, { params: ['f64'], ret: 'f64' }],
+  [toUint32Native, { params: ['f64'], ret: 'f64' }],
+  [absNative, { params: ['f64'], ret: 'f64' }],
+  [froundNative, { params: ['f64'], ret: 'f64' }],
+  [floorNative, { params: ['f64'], ret: 'f64' }],
+  [ceilNative, { params: ['f64'], ret: 'f64' }],
+  [truncNative, { params: ['f64'], ret: 'f64' }],
+  [isIntegerNative, { params: ['f64'], ret: 'i32' }],
+  [isNaNNative, { params: ['f64'], ret: 'i32' }],
+  [isFiniteNative, { params: ['f64'], ret: 'i32' }],
+  [reinterpretNativeNumber, { params: ['f64', 'i32', 'i32'], ret: 'f64' }],
+  [remainderNativeInteger, { params: ['i32', 'i32'], ret: 'f64' }],
+  [powerNativeTwo, { params: ['f64'], ret: 'f64' }],
+  [minimumNativeNumber, { params: ['f64', 'f64'], ret: 'f64' }],
+  [maximumNativeNumber, { params: ['f64', 'f64'], ret: 'f64' }],
+  [clearNativeArray, { params: [null, 'i32', 'f64', 'f64'], ret: 'i32' }],
+  [fillNativeArray, { params: [null, 'i32', 'f64', 'f64', 'f64'], ret: 'i32' }],
+  [copyNativeArray, { params: [null, null, 'i32', 'f64'], ret: 'i32' }],
+  [
+    copyNativeArrayRange,
+    { params: [null, null, 'i32', 'f64', 'f64', 'f64'], ret: 'i32' },
+  ],
+  [lookupNativeField, { params: [null, 'i32', 'i32'], ret: 'i32' }],
+  [readNativeFieldNumber, { params: [null, null, 'i32', 'i32'], ret: 'f64' }],
+  [
+    writeNativeFieldNumber,
+    { params: [null, null, 'i32', 'i32', 'f64'], ret: 'f64' },
+  ],
+  [
+    readNativeStableFieldNumber,
+    { params: [null, null, 'i32', 'i32', 'i32'], ret: 'f64' },
+  ],
+  [
+    readNativeStableFieldInteger,
+    { params: [null, null, 'i32', 'i32', 'i32'], ret: 'i32' },
+  ],
+  [
+    writeNativeStableFieldNumber,
+    { params: [null, null, 'i32', 'i32', 'i32', 'f64'], ret: 'f64' },
+  ],
+  [readNativeFieldValue, { params: [null, null, 'i32', 'i32'], ret: null }],
+  [
+    readNativeStableFieldValue,
+    { params: [null, null, 'i32', 'i32', 'i32'], ret: null },
+  ],
+])
 
 /** Give the numeric intrinsic an unboxed signature in the native compiler. */
 function nativeNumericSource(definition) {
+  const sig = nativeIntrinsicSignatures.get(definition)
   return transformSync(definition.toString(), {
     babelrc: false,
     configFile: false,
@@ -1161,36 +1338,23 @@ function nativeNumericSource(definition) {
         visitor: {
           Function: {
             enter(p) {
-              for (const parameter of p.node.params.slice(
-                nativeNumericOffset(definition)
-              )) {
-                parameter.typeAnnotation = t.tsTypeAnnotation(
-                  t.tsTypeReference(t.identifier('f64'))
+              p.node.params.forEach((parameter, index) => {
+                const paramType = sig?.params[index]
+                if (paramType) {
+                  parameter.typeAnnotation = t.tsTypeAnnotation(
+                    t.tsTypeReference(t.identifier(paramType))
+                  )
+                }
+              })
+              if (sig?.ret) {
+                p.node.returnType = t.tsTypeAnnotation(
+                  t.tsTypeReference(t.identifier(sig.ret))
                 )
               }
-              if (
-                ![readNativeFieldValue, readNativeStableFieldValue].includes(
-                  definition
-                )
-              )
-                p.node.returnType = t.tsTypeAnnotation(
-                  t.tsTypeReference(
-                    t.identifier(
-                      [
-                        readNativeStableFieldInteger,
-                        readNativeViewWord,
-                      ].includes(definition)
-                        ? 'i32'
-                        : 'f64'
-                    )
-                  )
-                )
             },
             exit(p) {
               if (
-                ![readNativeFieldValue, readNativeStableFieldValue].includes(
-                  definition
-                ) ||
+                !nativeValueIntrinsics.includes(definition) ||
                 !p.isFunctionDeclaration()
               )
                 return
@@ -1298,14 +1462,97 @@ function nativeFieldCall(member, helper, scope, values = []) {
     fields.get(member.property.name) === 'i32'
   )
     helper = 'readNativeStableFieldInteger'
+  const hash = nativeFieldHash(member.property.name)
   return t.callExpression(t.identifier(helper), [
     t.cloneNode(member.object, true),
     t.stringLiteral(member.property.name),
-    t.numericLiteral(nativeFieldHash(member.property.name)),
+    hash < 0
+      ? t.unaryExpression('-', t.numericLiteral(-hash))
+      : t.numericLiteral(hash),
     t.numericLiteral(nativeFieldSites++),
     ...(offset === undefined ? [] : [t.numericLiteral(offset)]),
     ...values,
   ])
+}
+
+/** Emit a specialized i32-indexed typed-array load when the index is an integer. */
+function nativeReadCall(arrayNode, indexNode, kind, scope) {
+  const base = kind & 7
+  const unchecked = (kind & 8) !== 0
+  const zeroOnMiss = (kind & 16) !== 0
+  const spec = typedArraySpecs[base]
+  if (spec && numericShape(indexNode, scope) === 'integer') {
+    const idx = nativeCast(indexNode, documentedType('i32'))
+    if (unchecked) {
+      return nativeCast(
+        t.callExpression(t.identifier(`readNative${spec.name}U`), [
+          arrayNode,
+          idx,
+        ]),
+        documentedType(spec.readRet)
+      )
+    }
+    if (zeroOnMiss && spec.int) {
+      return nativeCast(
+        t.callExpression(t.identifier(`readNative${spec.name}Z`), [
+          arrayNode,
+          idx,
+        ]),
+        documentedType('i32')
+      )
+    }
+    if (!zeroOnMiss) {
+      return nativeCast(
+        t.callExpression(t.identifier(`readNative${spec.name}C`), [
+          arrayNode,
+          idx,
+        ]),
+        documentedType('f64')
+      )
+    }
+  }
+  const integer = (zeroOnMiss || unchecked) && spec?.int
+  return nativeCast(
+    t.callExpression(t.identifier('readNativeNumber'), [
+      arrayNode,
+      indexNode,
+      t.numericLiteral(kind),
+    ]),
+    documentedType(integer ? 'i32' : 'f64')
+  )
+}
+
+/** Emit a specialized i32-indexed typed-array store when index and value types match. */
+function nativeWriteCall(
+  arrayNode,
+  indexNode,
+  valueNode,
+  kind,
+  integerValue,
+  scope
+) {
+  const base = kind & 7
+  const unchecked = (kind & 8) !== 0
+  const spec = typedArraySpecs[base]
+  const intIdx = numericShape(indexNode, scope) === 'integer'
+  if (spec && intIdx && (base === 0 || base === 1 || integerValue)) {
+    const idx = nativeCast(indexNode, documentedType('i32'))
+    const val = nativeCast(valueNode, documentedType(spec.writeVal))
+    const fn = `writeNative${spec.name}${unchecked ? 'U' : 'C'}`
+    return nativeCast(
+      t.callExpression(t.identifier(fn), [arrayNode, idx, val]),
+      documentedType(spec.writeVal)
+    )
+  }
+  return nativeCast(
+    t.callExpression(t.identifier('writeNativeNumber'), [
+      arrayNode,
+      indexNode,
+      valueNode,
+      t.numericLiteral(integerValue ? kind | 16 : kind),
+    ]),
+    documentedType('f64')
+  )
 }
 
 /**
@@ -1669,7 +1916,10 @@ function numericArgument(argument) {
     (definition) => definition.name === call.node.callee.name
   )
   if (intrinsic) {
-    return index >= nativeNumericOffset(intrinsic)
+    return Boolean(nativeIntrinsicSignatures.get(intrinsic)?.params[index])
+  }
+  if (specializedTypedArrayNames.includes(call.node.callee.name)) {
+    return index >= 1
   }
   const binding = call.scope.getBinding(call.node.callee.name)
   if (!binding) return false
@@ -2625,8 +2875,56 @@ function annotateNativeFunction(p) {
       annotation &&
       preservesDefault &&
       !(['i32', 'f64', 'number'].includes(type) && capturedBinding(binding))
-    )
+    ) {
       target.typeAnnotation = t.tsTypeAnnotation(annotation)
+    } else if (
+      annotation &&
+      !preservesDefault &&
+      t.isAssignmentPattern(parameter) &&
+      t.isBlockStatement(p.node.body) &&
+      !capturedBinding(binding) &&
+      (['i32', 'f64', 'number'].includes(type) ||
+        /^(Float|Int|Uint)\d+Array$/.test(type))
+    ) {
+      let usesArguments = false
+      p.traverse({
+        Function(inner) {
+          inner.skip()
+        },
+        Identifier(inner) {
+          if (inner.node.name === 'arguments' && inner.isReferencedIdentifier())
+            usesArguments = true
+        },
+      })
+      if (!usesArguments) {
+        const paramIndex = p.node.params.indexOf(parameter)
+        if (paramIndex !== -1) {
+          const argId = p.scope.generateUidIdentifier(target.name + 'Arg')
+          p.node.params[paramIndex] = argId
+          const localId = t.identifier(target.name)
+          localId.typeAnnotation = t.tsTypeAnnotation(annotation)
+          p.node.body.body.unshift(
+            t.variableDeclaration('let', [
+              t.variableDeclarator(
+                localId,
+                nativeCast(
+                  t.conditionalExpression(
+                    t.binaryExpression(
+                      '===',
+                      t.cloneNode(argId),
+                      t.unaryExpression('void', t.numericLiteral(0))
+                    ),
+                    parameter.right,
+                    t.cloneNode(argId)
+                  ),
+                  annotation
+                )
+              ),
+            ])
+          )
+        }
+      }
+    }
   }
 }
 
@@ -2759,21 +3057,71 @@ function annotateNativeVariable(p) {
   const shape = numericShape(p.node.init, p.scope)
   if (shape !== 'number' && shape !== 'integer') return
   if (capturedBinding(binding)) return
-  const writesNumbers = binding.constantViolations.every(
-    (write) =>
-      write.isUpdateExpression() ||
-      (write.isAssignmentExpression() &&
-        ['number', 'integer'].includes(
-          numericShape(write.node.right, write.scope)
-        ))
-  )
+  const bitwiseAssignOps = ['|=', '&=', '^=', '<<=', '>>=']
+  const multipliesSelf = (node) => {
+    if (!node || typeof node !== 'object') return false
+    if (t.isBinaryExpression(node, { operator: '*' })) return true
+    for (const key of t.VISITOR_KEYS[node.type] || []) {
+      const child = node[key]
+      if (Array.isArray(child)) {
+        if (child.some(multipliesSelf)) return true
+      } else if (multipliesSelf(child)) return true
+    }
+    return false
+  }
+  const previousShape = binding.nativeShape
+  let writesIntegers = false
+  if (
+    shape === 'integer' &&
+    !p.parentPath.parentPath.isExportNamedDeclaration()
+  ) {
+    writesIntegers = binding.constantViolations.every(
+      (write) =>
+        write.isUpdateExpression() ||
+        (write.isAssignmentExpression() &&
+          (bitwiseAssignOps.includes(write.node.operator) ||
+            numericShape(write.node.right, write.scope) === 'integer'))
+    )
+    if (!writesIntegers) {
+      binding.nativeShape = 'integer'
+      writesIntegers = binding.constantViolations.every(
+        (write) =>
+          write.isUpdateExpression() ||
+          (write.isAssignmentExpression() &&
+            (bitwiseAssignOps.includes(write.node.operator) ||
+              (['=', '+=', '-='].includes(write.node.operator) &&
+                !multipliesSelf(write.node.right) &&
+                numericShape(write.node.right, write.scope) === 'integer')))
+      )
+      binding.nativeShape = previousShape
+    }
+  }
+  let writesNumbers = writesIntegers
+  if (!writesNumbers) {
+    writesNumbers = binding.constantViolations.every(
+      (write) =>
+        write.isUpdateExpression() ||
+        (write.isAssignmentExpression() &&
+          (bitwiseAssignOps.includes(write.node.operator) ||
+            ['number', 'integer'].includes(
+              numericShape(write.node.right, write.scope)
+            )))
+    )
+    if (!writesNumbers) {
+      binding.nativeShape = 'number'
+      writesNumbers = binding.constantViolations.every(
+        (write) =>
+          write.isUpdateExpression() ||
+          (write.isAssignmentExpression() &&
+            (bitwiseAssignOps.includes(write.node.operator) ||
+              ['number', 'integer'].includes(
+                numericShape(write.node.right, write.scope)
+              )))
+      )
+      binding.nativeShape = previousShape
+    }
+  }
   if (!writesNumbers) return
-  const writesIntegers = binding.constantViolations.every(
-    (write) =>
-      write.isUpdateExpression() ||
-      (write.isAssignmentExpression() &&
-        numericShape(write.node.right, write.scope) === 'integer')
-  )
   const type =
     shape === 'integer' &&
     writesIntegers &&
@@ -2841,15 +3189,11 @@ function transformForNative(source, relative) {
               if (kind === -1) return
               numericLoads = true
               p.replaceWith(
-                nativeCast(
-                  t.callExpression(t.identifier('readNativeNumber'), [
-                    member.object,
-                    member.property,
-                    t.numericLiteral((kind & ~8) | 16),
-                  ]),
-                  documentedType(
-                    [2, 3, 4, 5, 7].includes(kind & 7) ? 'i32' : 'f64'
-                  )
+                nativeReadCall(
+                  member.object,
+                  member.property,
+                  (kind & ~8) | 16,
+                  p.scope
                 )
               )
             },
@@ -2869,7 +3213,11 @@ function transformForNative(source, relative) {
               return
             const value = constants[binding.path.node.imported?.name]
             if (typeof value === 'number' && Number.isFinite(value))
-              p.replaceWith(t.numericLiteral(value))
+              p.replaceWith(
+                value < 0
+                  ? t.unaryExpression('-', t.numericLiteral(-value))
+                  : t.numericLiteral(value)
+              )
           },
           Program: {
             enter(p, state) {
@@ -2892,13 +3240,14 @@ function transformForNative(source, relative) {
                   declaration.remove()
               }
               if (numericLoads) {
+                const importNames = [
+                  ...nativeHelpers.map((definition) => definition.name),
+                  ...specializedTypedArrayNames,
+                ]
                 p.node.body.unshift(
                   t.importDeclaration(
-                    nativeHelpers.map((definition) =>
-                      t.importSpecifier(
-                        t.identifier(definition.name),
-                        t.identifier(definition.name)
-                      )
+                    importNames.map((name) =>
+                      t.importSpecifier(t.identifier(name), t.identifier(name))
                     ),
                     t.stringLiteral(
                       path.relative(path.dirname(relative), 'host.js')
@@ -2942,14 +3291,67 @@ function transformForNative(source, relative) {
           AwaitExpression(p) {
             p.replaceWith(p.node.argument)
           },
+          ConditionalExpression: {
+            exit(p) {
+              if (
+                p.parentPath.isTSAsExpression() ||
+                p.parentPath.isExpressionStatement()
+              )
+                return
+              const c = numericShape(p.node.consequent, p.scope)
+              const a = numericShape(p.node.alternate, p.scope)
+              if (
+                !['number', 'integer'].includes(c) ||
+                !['number', 'integer'].includes(a)
+              )
+                return
+              const type = c === 'integer' && a === 'integer' ? 'i32' : 'f64'
+              const tsType = documentedType(type)
+              const consequent = t.isTSAsExpression(p.node.consequent)
+                ? p.node.consequent
+                : nativeCast(p.node.consequent, tsType)
+              const alternate = t.isTSAsExpression(p.node.alternate)
+                ? p.node.alternate
+                : nativeCast(p.node.alternate, tsType)
+              p.replaceWith(
+                nativeCast(
+                  t.conditionalExpression(p.node.test, consequent, alternate),
+                  tsType
+                )
+              )
+              p.skip()
+            },
+          },
           UpdateExpression(p) {
-            if (!t.isIdentifier(p.node.argument)) return
-            const binding = p.scope.getBinding(p.node.argument.name)
-            if (binding?.nativeShape !== 'integer') return
             const discarded =
               p.parentPath.isExpressionStatement() ||
               (p.parentPath.isForStatement() &&
                 p.parentPath.node.update === p.node)
+            if (
+              discarded &&
+              t.isMemberExpression(p.node.argument) &&
+              p.node.argument.computed &&
+              t.isIdentifier(p.node.argument.object) &&
+              (t.isIdentifier(p.node.argument.property) ||
+                t.isNumericLiteral(p.node.argument.property)) &&
+              nativeElementKind(
+                arrayType(p.node.argument.object, p.scope),
+                p,
+                true
+              ) !== -1
+            ) {
+              p.replaceWith(
+                t.assignmentExpression(
+                  p.node.operator === '++' ? '+=' : '-=',
+                  t.cloneNode(p.node.argument),
+                  t.numericLiteral(1)
+                )
+              )
+              return
+            }
+            if (!t.isIdentifier(p.node.argument)) return
+            const binding = p.scope.getBinding(p.node.argument.name)
+            if (binding?.nativeShape !== 'integer') return
             if (!discarded) return
             // Porffor lowers ++ through f64 even for bounded i32 loop indices.
             p.replaceWith(
@@ -2984,11 +3386,55 @@ function transformForNative(source, relative) {
               const target = p.node.left
               if (
                 t.isIdentifier(target) &&
-                ['+=', '-=', '*='].includes(p.node.operator)
+                ['|=', '&=', '^=', '<<=', '>>='].includes(p.node.operator)
               ) {
                 const binding = p.scope.getBinding(target.name)
                 if (
-                  binding?.nativeIntegerContract &&
+                  binding?.nativeShape === 'integer' &&
+                  !capturedBinding(binding) &&
+                  ['number', 'integer'].includes(
+                    numericShape(p.node.right, p.scope)
+                  )
+                ) {
+                  const op = p.node.operator.slice(0, -1)
+                  const rhs =
+                    numericShape(p.node.right, p.scope) === 'integer'
+                      ? nativeCast(p.node.right, documentedType('i32'))
+                      : (() => {
+                          numericLoads = true
+                          return nativeCast(
+                            t.callExpression(t.identifier('toInt32Native'), [
+                              p.node.right,
+                            ]),
+                            documentedType('i32')
+                          )
+                        })()
+                  p.replaceWith(
+                    t.assignmentExpression(
+                      '=',
+                      target,
+                      nativeCast(
+                        t.binaryExpression(op, t.cloneNode(target), rhs),
+                        documentedType('i32')
+                      )
+                    )
+                  )
+                  p.skip()
+                  return
+                }
+              }
+              if (
+                t.isIdentifier(target) &&
+                ['+=', '-=', '*='].includes(p.node.operator)
+              ) {
+                const binding = p.scope.getBinding(target.name)
+                const isForUpdate =
+                  ['+=', '-='].includes(p.node.operator) &&
+                  p.parentPath.isForStatement() &&
+                  p.parentPath.node.update === p.node
+                if (
+                  (binding?.nativeIntegerContract ||
+                    (isForUpdate && binding?.nativeShape === 'integer')) &&
                   !capturedBinding(binding) &&
                   numericShape(p.node.right, p.scope) === 'integer'
                 ) {
@@ -2997,9 +3443,13 @@ function transformForNative(source, relative) {
                       '=',
                       target,
                       t.binaryExpression(
-                        p.node.operator[0],
-                        t.cloneNode(target),
-                        nativeCast(p.node.right, documentedType('i32'))
+                        '|',
+                        t.binaryExpression(
+                          p.node.operator[0],
+                          t.cloneNode(target),
+                          nativeCast(p.node.right, documentedType('i32'))
+                        ),
+                        t.numericLiteral(0)
                       )
                     )
                   )
@@ -3078,7 +3528,6 @@ function transformForNative(source, relative) {
                 (compound &&
                   nativeElementKind(arrayType(target.object, p.scope), p) ===
                     -1) ||
-                (kind & 7) === 4 ||
                 !['number', 'integer'].includes(
                   numericShape(p.node.right, p.scope)
                 )
@@ -3086,7 +3535,11 @@ function transformForNative(source, relative) {
                 return
               numericLoads = true
               const prefix = []
-              if (compound) {
+              const simpleRef =
+                t.isIdentifier(target.object) &&
+                (t.isIdentifier(target.property) ||
+                  t.isNumericLiteral(target.property))
+              if (compound && !simpleRef) {
                 // Preserve reference evaluation before reading the value or evaluating the RHS.
                 const array = p.scope.generateUidIdentifier('nativeArray')
                 const index = p.scope.generateUidIdentifier('nativeIndex')
@@ -3111,13 +3564,11 @@ function transformForNative(source, relative) {
               const value = compound
                 ? t.binaryExpression(
                     p.node.operator[0],
-                    nativeCast(
-                      t.callExpression(t.identifier('readNativeNumber'), [
-                        t.cloneNode(target.object),
-                        t.cloneNode(target.property),
-                        t.numericLiteral(kind),
-                      ]),
-                      documentedType('f64')
+                    nativeReadCall(
+                      t.cloneNode(target.object),
+                      t.cloneNode(target.property),
+                      kind,
+                      p.scope
                     ),
                     nativeCast(p.node.right, documentedType('f64'))
                   )
@@ -3127,14 +3578,13 @@ function transformForNative(source, relative) {
                 numericShape(value, p.scope) === 'integer' &&
                 (!t.isBinaryExpression(value) ||
                   ['|', '&', '^', '<<', '>>'].includes(value.operator))
-              const written = nativeCast(
-                t.callExpression(t.identifier('writeNativeNumber'), [
-                  target.object,
-                  target.property,
-                  value,
-                  t.numericLiteral(integerValue ? kind | 16 : kind),
-                ]),
-                t.tsTypeReference(t.identifier('f64'))
+              const written = nativeWriteCall(
+                target.object,
+                target.property,
+                value,
+                kind,
+                integerValue,
+                p.scope
               )
               p.replaceWith(
                 prefix.length
@@ -3158,16 +3608,59 @@ function transformForNative(source, relative) {
                   (left !== 'integer' || right !== 'integer')
                 ) {
                   numericLoads = true
+                  if (
+                    p.node.operator === '|' &&
+                    t.isNumericLiteral(p.node.right, { value: 0 })
+                  ) {
+                    p.replaceWith(
+                      nativeCast(
+                        t.callExpression(t.identifier('toInt32Native'), [
+                          p.node.left,
+                        ]),
+                        documentedType('i32')
+                      )
+                    )
+                    return
+                  }
+                  if (
+                    p.node.operator === '>>>' &&
+                    t.isNumericLiteral(p.node.right, { value: 0 })
+                  ) {
+                    p.replaceWith(
+                      nativeCast(
+                        t.callExpression(t.identifier('toUint32Native'), [
+                          p.node.left,
+                        ]),
+                        documentedType('f64')
+                      )
+                    )
+                    return
+                  }
+                  const leftInt =
+                    left === 'integer'
+                      ? nativeCast(p.node.left, documentedType('i32'))
+                      : nativeCast(
+                          t.callExpression(t.identifier('toInt32Native'), [
+                            p.node.left,
+                          ]),
+                          documentedType('i32')
+                        )
+                  const rightInt =
+                    right === 'integer'
+                      ? nativeCast(p.node.right, documentedType('i32'))
+                      : nativeCast(
+                          t.callExpression(t.identifier('toInt32Native'), [
+                            p.node.right,
+                          ]),
+                          documentedType('i32')
+                        )
                   p.replaceWith(
                     nativeCast(
-                      t.callExpression(t.identifier('bitwiseNativeNumber'), [
-                        p.node.left,
-                        p.node.right,
-                        t.numericLiteral(bitwise),
-                      ]),
+                      t.binaryExpression(p.node.operator, leftInt, rightInt),
                       documentedType(bitwise === 5 ? 'f64' : 'i32')
                     )
                   )
+                  p.skip()
                   return
                 }
               }
@@ -3430,18 +3923,8 @@ function transformForNative(source, relative) {
                   )
                 // Bitwise coercion maps an out-of-bounds undefined value to zero.
                 if (bitwiseInteger) kind |= 16
-                const integer =
-                  bitwiseInteger ||
-                  ((kind & 8) !== 0 && [2, 3, 4, 5, 7].includes(kind & 7))
                 p.replaceWith(
-                  nativeCast(
-                    t.callExpression(t.identifier('readNativeNumber'), [
-                      p.node.object,
-                      p.node.property,
-                      t.numericLiteral(kind),
-                    ]),
-                    t.tsTypeReference(t.identifier(integer ? 'i32' : 'f64'))
-                  )
+                  nativeReadCall(p.node.object, p.node.property, kind, p.scope)
                 )
                 return
               }
@@ -3550,34 +4033,23 @@ function transformForNative(source, relative) {
                 )
               ) {
                 numericLoads = true
-                if (
-                  p.node.arguments.every(
-                    (argument) => numericShape(argument, p.scope) === 'integer'
-                  )
-                ) {
-                  p.replaceWith(
-                    nativeCast(
-                      t.binaryExpression(
-                        '*',
-                        ...p.node.arguments.map((argument) =>
-                          nativeCast(argument, documentedType('i32'))
-                        )
-                      ),
-                      documentedType('i32')
-                    )
-                  )
-                  p.skip()
-                  return
-                }
+                const args = p.node.arguments.map((argument) =>
+                  numericShape(argument, p.scope) === 'integer'
+                    ? nativeCast(argument, documentedType('i32'))
+                    : nativeCast(
+                        t.callExpression(t.identifier('toInt32Native'), [
+                          argument,
+                        ]),
+                        documentedType('i32')
+                      )
+                )
                 p.replaceWith(
                   nativeCast(
-                    t.callExpression(t.identifier('bitwiseNativeNumber'), [
-                      ...p.node.arguments,
-                      t.numericLiteral(6),
-                    ]),
+                    t.binaryExpression('*', args[0], args[1]),
                     documentedType('i32')
                   )
                 )
+                p.skip()
                 return
               }
               if (
@@ -3592,19 +4064,19 @@ function transformForNative(source, relative) {
                 )
               ) {
                 numericLoads = true
-                const operation = [
-                  'abs',
-                  'fround',
-                  'floor',
-                  'ceil',
-                  'trunc',
-                ].indexOf(p.node.callee.property.name)
+                const mathHelpers = {
+                  abs: 'absNative',
+                  fround: 'froundNative',
+                  floor: 'floorNative',
+                  ceil: 'ceilNative',
+                  trunc: 'truncNative',
+                }
                 p.replaceWith(
                   nativeCast(
-                    t.callExpression(t.identifier('evaluateNativeMath'), [
-                      p.node.arguments[0],
-                      t.numericLiteral(operation),
-                    ]),
+                    t.callExpression(
+                      t.identifier(mathHelpers[p.node.callee.property.name]),
+                      [p.node.arguments[0]]
+                    ),
                     documentedType('f64')
                   )
                 )
@@ -3622,20 +4094,20 @@ function transformForNative(source, relative) {
                 )
               ) {
                 numericLoads = true
+                const numHelpers = {
+                  isInteger: 'isIntegerNative',
+                  isNaN: 'isNaNNative',
+                  isFinite: 'isFiniteNative',
+                }
                 p.replaceWith(
                   t.binaryExpression(
                     '===',
                     nativeCast(
-                      t.callExpression(t.identifier('evaluateNativeMath'), [
-                        p.node.arguments[0],
-                        t.numericLiteral(
-                          5 +
-                            ['isInteger', 'isNaN', 'isFinite'].indexOf(
-                              p.node.callee.property.name
-                            )
-                        ),
-                      ]),
-                      documentedType('f64')
+                      t.callExpression(
+                        t.identifier(numHelpers[p.node.callee.property.name]),
+                        [p.node.arguments[0]]
+                      ),
+                      documentedType('i32')
                     ),
                     t.numericLiteral(1)
                   )
@@ -3980,6 +4452,9 @@ function compileNative(name) {
       '--compiler=' + wrapper,
       '-j2',
       '--flto',
+      ...((codec.fastLength ?? codec.name !== 'carta5')
+        ? ['--fast-length']
+        : []),
     ],
     {
       env: {
